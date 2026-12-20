@@ -294,6 +294,15 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   await pc.selectOption("#oficinaSelect","santacruz");
   await pc.waitForFunction(()=>document.querySelector("#oficinaNombre")?.textContent==="Santa Cruz");
   assert.equal(await pc.locator(".fila").count(),0);
+  await pc.click("#horarios");
+  await pc.selectOption("#destinoHorario","cur");
+  await pc.click("#cargaHorarios summary");
+  await pc.fill("#horasLote","8:30\n08:45");
+  pc.once("dialog",dialog=>dialog.accept());
+  await pc.click("#guardarLote");
+  await pc.waitForFunction(()=>document.querySelector("#msgHorario").textContent.includes("Salidas agregadas en Santa Cruz · 2"));
+  await pc.reload();
+  await pc.waitForFunction(()=>document.querySelectorAll('.fila[data-destino="cur"]').length===2);
   assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
@@ -310,8 +319,37 @@ test("Configuración de Workers, cinco identificadores D1 únicos y cron de cinc
  for(const s of [gps,limpieza,realtime]){
   assert.match(s,/^name = "flixbus-[a-z]+-piloto"$/m);
   assert.match(s,/^workers_dev = false$/m);
-  assert.doesNotMatch(s,/GPS_API_KEY|PILOT_GPS_ENABLED|PILOT_AUTO_HORARIOS/);
+  assert.doesNotMatch(s,/GPS_API_KEY/);
  }
+ for(const flag of ["PILOT_GPS_ENABLED","PILOT_AUTO_HORARIOS"])assert.ok(gps.includes(flag+' = "false"'));
+ for(const lista of ["PILOT_GPS_OFICINAS","PILOT_AUTO_OFICINAS"])assert.ok(gps.includes(lista+' = ""'));
  assert.ok(gps.includes('crons = ["*/5 * * * *"]'));
  assert.ok(gps.includes('script_name = "flixbus-realtime-piloto"'));
 });
+
+for(const office of ["santiago","curico","rancagua","santacruz"]){
+ test(office+" · carga atómica, registro y acceso exclusivo del operador",async()=>{
+  const usuario="test_"+office;
+  await api("auth",admin,{accion:"crear-usuario",usuario,password,oficina:office});
+  const cookie=await login(usuario);
+  const {fecha,grupo}=await api("turnos",cookie);
+  const destino=office==="santiago"?"cur":"stgo";
+  const path="horarios?oficina="+office;
+  const lote={accion:"importar",oficina:office,grupo,destino,horas:["08:30","08:45"],
+   tipo:destino==="stgo"?"directo":"",terminal:destino==="stgo"?"sur":""};
+  await api(path,cookie,lote,403);
+  await api(path,admin,{...lote,oficina:"sanfernando"},400);
+  await api(path,admin,{...lote,horas:["08:30","24:00"]},400);
+  await api(path,admin,lote);
+  await api(path,admin,{...lote,horas:["08:30","09:00"]},409);
+  const {rows}=await api("turnos",cookie);
+  const salidas=rows.filter(r=>r.destino===destino);
+  assert.deepEqual(salidas.map(r=>r.horaPlan),lote.horas);
+  const {slotIndex}=salidas[0];
+  await api("turnos",cookie,{accion:"editar",fecha,destino,slotIndex,cambios:{busNum:"22",horaReal:"08:41"}});
+  await api(path,admin,{accion:"editar",destino,slotIndex,grupo,horaPlan:"08:35"});
+  const final=(await api("turnos",cookie)).rows.find(r=>r.destino===destino&&r.slotIndex===slotIndex);
+  assert.equal(final.busNum,"22");assert.equal(final.horaReal,"08:41");assert.equal(final.horaPlan,"08:35");
+  await api("turnos?oficina=sanfernando",cookie,null,403);
+ });
+}

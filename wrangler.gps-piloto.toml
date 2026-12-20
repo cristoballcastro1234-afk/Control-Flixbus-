@@ -4,8 +4,14 @@ main = "worker/gps-piloto.mjs"
 compatibility_date = "2026-04-07"
 workers_dev = false
 preview_urls = false
-# Preserve dashboard activation flags on pilot redeploys.
+# Conservar otras variables del panel. Cada despliegue vuelve a cerrar el GPS.
 keep_vars = true
+
+[vars]
+PILOT_GPS_ENABLED = "false"
+PILOT_AUTO_HORARIOS = "false"
+PILOT_GPS_OFICINAS = ""
+PILOT_AUTO_OFICINAS = ""
 
 [triggers]
 crons = ["*/5 * * * *"]

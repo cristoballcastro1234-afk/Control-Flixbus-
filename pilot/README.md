@@ -8,7 +8,7 @@ Un push puede activar Pages y Workers Builds. Verificar primero las ramas y los 
 
 1. Confirmar en Cloudflare los cinco UUID de D1 contra `wrangler.gps-piloto.toml`. Verificar el mismo mapeo en Pages y limpieza. En cada D1 ya inicializada ejecutar **solo** el archivo de identidad que le corresponde. Los archivos crean metadatos sin borrar registros ni reemplazar la identidad de una base etiquetada. Si la identidad devuelta no coincide, detener la preparación y comprobar las vinculaciones. Una identidad ausente o equivocada produce HTTP 503. Un error en la base central bloquea el acceso a todas las oficinas.
 2. Revisar en cada base que existen `horarios`, `turnos`, `actividad_dia`, `programacion_oficial`, `sync_estado` con id 1 y sus triggers. La D1 central necesita además `usuarios.oficina`, `usuarios.sesion_version` y `sesiones_revocadas`. Confirmar el resultado de la consulta de respaldo indicada más abajo.
-3. Revisar los secretos exclusivos del piloto. Pages necesita `SESSION_SECRET`. `SETUP_TOKEN` solo se usa para crear el primer administrador con la base vacía. Eliminarlo tras el alta. Las claves del GPS nunca van en Pages ni en Git. En el Worker GPS comprobar que `PILOT_GPS_ENABLED` y `PILOT_AUTO_HORARIOS` están ausentes o en `false`, y que ambas listas están vacías. Wrangler conserva variables del panel con `keep_vars`.
+3. Revisar los secretos exclusivos del piloto. Pages necesita `SESSION_SECRET`. `SETUP_TOKEN` solo se usa para crear el primer administrador con la base vacía. Eliminarlo tras el alta. Las claves del GPS nunca van en Pages ni en Git. En el Worker GPS comprobar que `PILOT_GPS_ENABLED` y `PILOT_AUTO_HORARIOS` están ausentes o en `false`, y que ambas listas están vacías. Cada despliegue con esta configuración restablece las dos banderas a `false` y las dos listas a vacías. `keep_vars` conserva las demás variables del panel.
 4. Tras las verificaciones y con el piloto autorizado, actualizar la clase SQLite `OfficeHub` en `flixbus-realtime-piloto`, el sitio Pages (salida `public`) y `flixbus-gps-piloto` desactivado. El binding `REALTIME` apunta a esa clase tanto en Pages como en GPS. Revisar `flixbus-limpieza-piloto` por separado antes de habilitarlo. Su cron `0 3,4 * * *` en UTC purga días anteriores según la fecha de Chile, igual que el primer GET del día. Los Workers no requieren URL pública.
 5. Iniciar sesión con cuentas de prueba. Verificar dos navegadores, cambio de oficina, reconexión, historial y retención antes de cualquier uso operativo. Si hay incidencias, detener primero las consultas y las escrituras GPS. Volver a las versiones anteriores **del piloto** en Pages y Workers si hace falta. Dejar intactas las bases y las tablas de identidad. La versión anterior carece de la nueva revocación, por lo que conviene rotar el secreto exclusivo del piloto al revertir para evitar que se acepten cookies antiguas.
 
@@ -28,6 +28,12 @@ SELECT grupo, destino, COUNT(*) AS cantidad, MIN(hora_plan), MAX(hora_plan)
 FROM horarios GROUP BY grupo, destino ORDER BY grupo, destino;
 SELECT name FROM sqlite_schema WHERE type='trigger' ORDER BY name;
 ```
+
+## Preparar las cuatro oficinas nuevas
+
+1. En el piloto, un administrador selecciona Santiago (Terminal Sur), Curicó, Rancagua o Santa Cruz y abre **Horarios permanentes**. Comprueba el nombre de la oficina, el destino y el grupo de días antes de agregar salidas.
+2. Si falta respaldo y existe una lista verificada, abre **Agregar varios horarios de respaldo**. Pega una columna de horas HH:MM. Para servicios hacia Santiago, selecciona primero el tipo y terminal correspondientes a todo el lote. Confirma con **Revisar y agregar**. Si hay horas existentes o repetidas se rechaza la carga completa. Los cambios de una salida existente se hacen desde **Editar**.
+3. Repite para cada destino y para domingo. Desde **Mi cuenta** asigna cada operador a su oficina y valida con una sesión de prueba. No copies los horarios de San Fernando a otras estaciones. Verifica los destinos provisionales con cada oficina antes de uso operativo.
 
 ## Horarios y operación diaria
 
