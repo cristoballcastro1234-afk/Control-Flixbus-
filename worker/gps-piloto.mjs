@@ -50,6 +50,7 @@ export function normalizarEstacion(payload,oficina,now){
    throw Error("Respuesta parcial del proveedor");
  }
  const fecha=chile(now).fecha,rows=[];
+ let fueraDeRed=0;
  for(const ride of payload.rides){
   if(typeof ride?.id!=="string"||!ride.id.trim()||ride.id.length>100||!Array.isArray(ride.calls)||ride.calls.length>300)continue;
   if(ride.calls.some(c=>!Number.isSafeInteger(c?.sequence)||!c.stop)||
@@ -60,7 +61,12 @@ export function normalizarEstacion(payload,oficina,now){
   const later=ride.calls.filter(x=>Number.isFinite(x?.sequence)&&x.sequence>origin.sequence).sort((a,b)=>a.sequence-b.sequence);
   const final=later.at(-1)?.stop;if(!final)continue;
   const destino=destinoCiudad(final.city?.name);
-  if(!destino||!station.destinos.includes(destino))continue;
+  // Un terminal también anuncia viajes a otras ciudades. Solo excluir
+  // destinos finales explícitos, nunca paradas inválidas ni otra estación.
+  if(!destino||!station.destinos.includes(destino)){
+   if(typeof final.city?.name==="string"&&final.city.name.trim()&&typeof final.code==="string"&&final.code.trim())fueraDeRed++;
+   continue;
+  }
   const terminal=destino!=="stgo"?"":final.code==="STSU"?"sur":final.code==="SNTG"?"san-borja":"";
   if(terminal==="sur"&&final.id&&final.id!==ESTACIONES.santiago.id)continue;
   // Sin terminal confirmado no se infiere que un servicio llegue a Terminal Sur.
@@ -70,7 +76,7 @@ export function normalizarEstacion(payload,oficina,now){
    llegada:desvio(origin.arrival,fecha,now),salida:desvio(origin.departure,fecha,now),gps:!!ride.location?.coordinates});
  }
  if(new Set(rows.map(x=>x.rideId)).size!==rows.length)throw Error("IDs repetidos del proveedor");
- return {fecha,actualizado:now,rows,omitidas:payload.rides.length-rows.length};
+ return {fecha,actualizado:now,rows,fueraDeRed,omitidas:payload.rides.length-rows.length-fueraDeRed};
 }
 // La identidad de una salida es la carrera del proveedor. Su hora puede
 // cambiar o coincidir con la de otro servicio del mismo destino.
@@ -80,6 +86,7 @@ export function motivoCobertura(nuevos,base,anterior){
  if(nuevos.some(r=>typeof r.rideId!=="string"||!r.rideId.trim())||
     new Set(nuevos.map(r=>r.rideId)).size!==nuevos.length)return "identidad_ambigua";
  const old=anterior?.visibles?.length?anterior.visibles:base;
+ // Sin referencia solo se puede preparar una candidata para contrastar.
  if(!old?.length)return null;
  const present=new Set(nuevos.map(r=>r.destino));
  if(old.some(r=>!present.has(r.destino)))return "destino_ausente";
@@ -93,7 +100,7 @@ export function motivoCobertura(nuevos,base,anterior){
  return null;
 }
 export function coberturaSegura(nuevos,base,anterior){
- return motivoCobertura(nuevos,base,anterior)===null;
+ return !!(anterior?.visibles?.length||base?.length)&&motivoCobertura(nuevos,base,anterior)===null;
 }
 // El índice pertenece a la carrera durante toda la jornada. La primera
 // vinculación usa exclusivamente horarios de respaldo sin ambigüedad.
@@ -144,7 +151,7 @@ function asignarHorarios(nuevos,base,turnos,prev){
  return {visibles,reservas:[...reservas.values()]};
 }
 export function generarPrograma(nuevos,base,turnos,prev,now,minutos=5){
- if(!coberturaSegura(nuevos,base,prev))throw Error("Cobertura oficial insuficiente");
+ if(motivoCobertura(nuevos,base,prev))throw Error("Cobertura oficial insuficiente");
  const assigned=asignarHorarios(nuevos,base,turnos,prev);
  // Una ausencia solo se confirma en dos lecturas completas sucesivas.
  const intervalo=now-(prev?.validado??prev?.actualizado);
@@ -217,7 +224,7 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  const dato=normalizarEstacion(await consultar(env,station.id,from,to),oficina,now);
  const counts=Object.fromEntries(station.destinos.map(d=>[d,dato.rows.filter(r=>r.destino===d).length]));
  const comunes=simultaneos(dato.rows);
- const resumen={reconocidas:dato.rows.length,omitidas:dato.omitidas,gruposSimultaneos:comunes.size,counts};
+ const resumen={reconocidas:dato.rows.length,omitidas:dato.omitidas,fueraDeRed:dato.fueraDeRed,gruposSimultaneos:comunes.size,counts};
  // Descartar respuestas incompletas antes de leer la programación o los turnos.
  if(dato.omitidas||!dato.rows.length){
   console.warn("GPS piloto: cobertura no comprobada",oficina,resumen);
@@ -263,7 +270,7 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  // requiere dos ciclos distintos y concordantes de una estación verificada.
  const previos=new Map(prev?.visibles.map(r=>[r.rideId,plan(r)])||[]);
  const nuevaCoincidencia=comunes.size>0&&dato.rows.some(r=>comunes.has(plan(r))&&previos.get(r.rideId)!==plan(r));
- const confirmar=nuevaCoincidencia||(!prev&&(!base.length||
+ const confirmar=nuevaCoincidencia||(!prev&&(!coberturaSegura(dato.rows,base,prev)||
    station.destinos.some(d=>counts[d]<base.filter(r=>r.destino===d).length)));
  if(confirmar){
   const huella=await huellaDiaria(nuevo);

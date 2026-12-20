@@ -2,7 +2,7 @@
 // No usa la red, no ejecuta SQL y nunca copia identificadores de carrera a la salida.
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
-import {ESTACIONES,normalizarEstacion,coberturaSegura} from "../worker/gps-piloto.mjs";
+import {ESTACIONES,normalizarEstacion,motivoCobertura} from "../worker/gps-piloto.mjs";
 
 export function prepararRespaldo(oficina,dia,payload){
  const n=Date.parse(dia+"T12:00:00Z");
@@ -12,7 +12,7 @@ export function prepararRespaldo(oficina,dia,payload){
  // La tabla permanente no guarda identidad de carrera.
  if(new Set(rows.map(r=>r.destino+":"+r.horaPlan)).size!==rows.length)
   throw Error("Horarios simultáneos requieren la programación oficial");
- if(omitidas||!coberturaSegura(rows,[],null))throw Error("Revisar cobertura y estación antes de importar");
+ if(omitidas||motivoCobertura(rows,[],null))throw Error("Revisar cobertura y estación antes de importar");
  const domingo=new Date(n).getUTCDay()===0;
  const grupo=domingo?"domingo":"semana";
  const horarios=rows.map(r=>[r.destino,r.horaPlan,r.tipo,r.terminal]);

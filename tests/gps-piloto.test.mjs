@@ -31,9 +31,9 @@ test("Franja completa del día chileno, incluso cambio horario",()=>{
   assert.notEqual(fmt.format(new Date(end+60000)),fmt.format(new Date(n)));
  }
 });
-test("Rechaza lista vacía y pérdidas de destinos, pero permite primera programación de oficina",()=>{
+test("Rechaza lista vacía, pérdidas de destinos y primera programación sin respaldo validado",()=>{
  const rows=[{rideId:"a",destino:"cur",horaPlan:"08:30"},{rideId:"b",destino:"stgo",horaPlan:"09:30"}];
- assert.equal(coberturaSegura(rows,[],null),true);
+ assert.equal(coberturaSegura(rows,[],null),false);
  assert.equal(coberturaSegura([],[],null),false);
  assert.equal(coberturaSegura(rows.slice(0,1),rows,null),false);
 });
@@ -59,10 +59,10 @@ test("La escritura exige ambas autorizaciones y se limita a oficinas verificadas
 });
 test("Rechaza identidades repetidas y permite dos carreras distintas a la misma hora",()=>{
  const a={rideId:"a",destino:"cur",horaPlan:"08:30"};
- assert.equal(coberturaSegura([a,{...a}],[],null),false);
- assert.equal(coberturaSegura([a,{...a,rideId:"b"}],[],null),true);
- assert.equal(coberturaSegura([a,{...a,horaPlan:"09:30"}],[],null),false);
- assert.equal(coberturaSegura([a,{...a,rideId:"b",horaPlan:"09:30"}],[],null),true);
+ assert.equal(coberturaSegura([a,{...a}],[a],null),false);
+ assert.equal(coberturaSegura([a,{...a,rideId:"b"}],[a],null),true);
+ assert.equal(coberturaSegura([a,{...a,horaPlan:"09:30"}],[a],null),false);
+ assert.equal(coberturaSegura([a,{...a,rideId:"b",horaPlan:"09:30"}],[a],null),true);
 });
 
 test("Un extra o un índice huérfano jamás se reasigna por coincidencia de hora",()=>{
