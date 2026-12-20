@@ -69,7 +69,7 @@ export function coberturaSegura(nuevos,base,anterior){
  // El tablero identifica la telemetría por destino y hora: no admitir coincidencias ambiguas.
  if(new Set(nuevos.map(r=>r.rideId)).size!==nuevos.length||new Set(nuevos.map(r=>r.destino+":"+r.horaPlan)).size!==nuevos.length)return false;
  const old=anterior?.visibles?.length?anterior.visibles:base;
- if(!Array.isArray(old)||!old.length)return true; // primera programación en una oficina nueva
+ if(!Array.isArray(old)||!old.length)return false; // Sin respaldo contrastado no activar programación automática
  const present=new Set(nuevos.map(r=>r.destino));
  if(old.some(r=>!present.has(r.destino)))return false; // un destino completo no puede desaparecer súbitamente
  if(nuevos.length<Math.ceil(old.length*.7))return false;
