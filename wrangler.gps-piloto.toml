@@ -9,6 +9,7 @@ preview_urls = false
 keep_vars = true
 
 [vars]
+PILOT_GPS_MINUTOS = "5"
 PILOT_AUTO_HORARIOS = "false"
 PILOT_GPS_OFICINAS = "sanfernando,santiago,curico,rancagua,santacruz"
 PILOT_AUTO_OFICINAS = ""

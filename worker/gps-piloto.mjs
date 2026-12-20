@@ -143,12 +143,13 @@ function asignarHorarios(nuevos,base,turnos,prev){
  if(reservas.size>600)throw Error("Demasiados cambios");
  return {visibles,reservas:[...reservas.values()]};
 }
-export function generarPrograma(nuevos,base,turnos,prev,now){
+export function generarPrograma(nuevos,base,turnos,prev,now,minutos=5){
  if(!coberturaSegura(nuevos,base,prev))throw Error("Cobertura oficial insuficiente");
  const assigned=asignarHorarios(nuevos,base,turnos,prev);
  // Una ausencia solo se confirma en dos lecturas completas sucesivas.
  const intervalo=now-(prev?.validado??prev?.actualizado);
- const prevAusencias=new Set(intervalo>=240000&&intervalo<=420000?prev?.ausencias||[]:[]),present=new Set(nuevos.map(x=>x.rideId)),ausencias=[];
+ const consecutiva=(prev?.minutos??5)===minutos&&intervalo>=(minutos-1)*60000&&intervalo<=(minutos+2)*60000;
+ const prevAusencias=new Set(consecutiva?prev?.ausencias||[]:[]),present=new Set(nuevos.map(x=>x.rideId)),ausencias=[];
  const conocidas=new Set(prev?.reservas.map(r=>r.rideId)||[]);
  const reasignadas=new Set(assigned.visibles.filter(r=>!conocidas.has(r.rideId)).map(plan));
  for(const old of prev?.visibles||[]){
@@ -159,7 +160,7 @@ export function generarPrograma(nuevos,base,turnos,prev,now){
   }
  }
  assigned.visibles.sort((a,b)=>a.horaPlan.localeCompare(b.horaPlan)||a.destino.localeCompare(b.destino)||a.slotIndex-b.slotIndex);
- assigned.ausencias=ausencias;assigned.actualizado=now;
+ assigned.ausencias=ausencias;assigned.actualizado=now;assigned.minutos=minutos;
  return assigned;
 }
 async function consultar(env,id,from,to){
@@ -208,38 +209,47 @@ async function huellaDiaria(programa){
  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
 }
 
-async function sincronizarOficina(env,oficina,db,now,from,to){
+async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  const station=ESTACIONES[oficina];
  const identity=await db.prepare("SELECT oficina,estacion,validado,lote FROM piloto WHERE id=1").first();
  if(identity?.oficina!==oficina||identity.estacion!==station.id)throw Error("Binding incorrecto");
  if(identity.validado>=now)return;
  const dato=normalizarEstacion(await consultar(env,station.id,from,to),oficina,now);
- const grupo=SEMANA.format(now)==="domingo"?"domingo":"semana";
- const [b,t,p,v]=await db.batch([
-  db.prepare("SELECT destino,slot_index AS slotIndex,hora_plan AS horaPlan,tipo,terminal FROM horarios WHERE grupo=?").bind(grupo),
-  db.prepare("SELECT destino,slot_index AS slotIndex,hora_plan AS horaPlan FROM turnos WHERE fecha=?").bind(dato.fecha),
-  db.prepare("SELECT datos FROM programacion_oficial WHERE id=1 AND fecha=?").bind(dato.fecha),
-  db.prepare("SELECT revision FROM sync_estado WHERE id=1")
- ]);
  const counts=Object.fromEntries(station.destinos.map(d=>[d,dato.rows.filter(r=>r.destino===d).length]));
  const comunes=simultaneos(dato.rows);
- console.log("GPS piloto",oficina,{reconocidas:dato.rows.length,omitidas:dato.omitidas,
-  respaldo:b.results.length,gruposSimultaneos:comunes.size,counts});
- // Sin contrato confirmado no deducir bajas a partir de servicios no interpretados.
- if(dato.omitidas)
-  throw Error("Cobertura no comprobada");
- const raw=p.results[0]?.datos;
+ const resumen={reconocidas:dato.rows.length,omitidas:dato.omitidas,gruposSimultaneos:comunes.size,counts};
+ // Descartar respuestas incompletas antes de leer la programación o los turnos.
+ if(dato.omitidas||!dato.rows.length){
+  console.warn("GPS piloto: cobertura no comprobada",oficina,resumen);
+  return;
+ }
+ const {revision,datos:raw}=await db.prepare(`SELECT s.revision,p.datos FROM sync_estado s
+   LEFT JOIN programacion_oficial p ON p.id=s.id AND p.fecha=? WHERE s.id=1`).bind(dato.fecha).first();
  const prev=leerPrograma(raw,oficina,dato.fecha);
- if(p.results.length&&(!prev||prev.actualizado>identity.validado))throw Error("Documento no válido");
+ if(raw!==null&&(!prev||prev.actualizado>identity.validado))throw Error("Documento no válido");
+ // Una reserva ya validada fija el índice durante todo el día. Solo para
+ // carreras nuevas se necesitan índices de respaldo y registros ocupados.
+ const ids=new Set(prev?.reservas.map(r=>r.rideId)||[]);
+ const requiereIndices=dato.rows.some(r=>!ids.has(r.rideId));
+ let base=[],turnos=[];
+ if(requiereIndices){
+  const grupo=SEMANA.format(now)==="domingo"?"domingo":"semana";
+  const [b,t]=await db.batch([
+   db.prepare("SELECT destino,slot_index AS slotIndex,hora_plan AS horaPlan,tipo,terminal FROM horarios WHERE grupo=?").bind(grupo),
+   db.prepare("SELECT destino,slot_index AS slotIndex,hora_plan AS horaPlan FROM turnos WHERE fecha=?").bind(dato.fecha)
+  ]);
+  base=b.results;turnos=t.results;
+ }
+ console.log("GPS piloto",oficina,{...resumen,respaldo:requiereIndices?base.length:null});
  // Una vez publicado el día, contrastar con la última lectura oficial.
  // Un horario de contingencia antiguo no debe gobernar los cambios del GPS.
  if(prev)prev.validado=identity.validado;
- const motivo=motivoCobertura(dato.rows,b.results,prev);
+ const motivo=motivoCobertura(dato.rows,base,prev);
  if(motivo){
   console.warn("GPS piloto: cobertura insuficiente",oficina,motivo,prev?"oficial":"respaldo");
   return;
  }
- const nuevo=generarPrograma(dato.rows,b.results,t.results,prev,now);
+ const nuevo=generarPrograma(dato.rows,base,turnos,prev,now,minutos);
  nuevo.estacion=station.id;
  nuevo.fecha=dato.fecha;
  if(!escrituraAutorizada(env,oficina)){
@@ -253,17 +263,18 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
  // requiere dos ciclos distintos y concordantes de una estación verificada.
  const previos=new Map(prev?.visibles.map(r=>[r.rideId,plan(r)])||[]);
  const nuevaCoincidencia=comunes.size>0&&dato.rows.some(r=>comunes.has(plan(r))&&previos.get(r.rideId)!==plan(r));
- const confirmar=nuevaCoincidencia||(!prev&&(!b.results.length||
-   station.destinos.some(d=>counts[d]<b.results.filter(r=>r.destino===d).length)));
+ const confirmar=nuevaCoincidencia||(!prev&&(!base.length||
+   station.destinos.some(d=>counts[d]<base.filter(r=>r.destino===d).length)));
  if(confirmar){
   const huella=await huellaDiaria(nuevo);
   const [estado,instante,anterior]=String(identity.lote||"").split(":");
   const demora=now-Number(instante);
-  if(estado==="pendiente"&&demora<240000)return;
-  if(estado!=="pendiente"||demora>420000||anterior!==huella||!Number.isFinite(demora)){
+  const marca=minutos===10?"pendiente10":"pendiente";
+  if(estado===marca&&demora<(minutos-1)*60000)return;
+  if(estado!==marca||demora>(minutos+2)*60000||anterior!==huella||!Number.isFinite(demora)){
    const pendiente=await db.prepare(`UPDATE piloto SET lote=? WHERE id=1 AND oficina=? AND estacion=?
     AND validado=? AND lote IS ? AND (SELECT revision FROM sync_estado WHERE id=1)=?`)
-    .bind("pendiente:"+now+":"+huella,oficina,station.id,identity.validado,identity.lote,v.results[0].revision).run();
+    .bind(marca+":"+now+":"+huella,oficina,station.id,identity.validado,identity.lote,revision).run();
    if(pendiente.meta.changes)console.log("GPS piloto: esperando segunda lectura",oficina);
    return;
   }
@@ -277,7 +288,7 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
  const cambios=datos!==raw;
  const statements=[db.prepare(`UPDATE piloto SET validado=?,lote=? WHERE id=1 AND oficina=?
    AND estacion=? AND validado=? AND lote IS ? AND (SELECT revision FROM sync_estado WHERE id=1)=?`)
-  .bind(now,lote,oficina,station.id,identity.validado,identity.lote,v.results[0].revision)];
+  .bind(now,lote,oficina,station.id,identity.validado,identity.lote,revision)];
  if(cambios)statements.push(db.prepare(`INSERT INTO programacion_oficial(id,fecha,datos)
    SELECT 1,?,? FROM piloto WHERE id=1 AND lote=?
    ON CONFLICT(id) DO UPDATE SET fecha=excluded.fecha,datos=excluded.datos`)
@@ -294,19 +305,25 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
 // aumentar el número de peticiones por terminal. Ignorar el cron anterior
 // durante la propagación del cambio de configuración.
 const turnosGPS=["sanfernando","santiago","curico","rancagua","santacruz"];
-export function oficinaProgramada(event,now){
+export function oficinaProgramada(event,now,minutos=5){
+ if(minutos!==5&&minutos!==10)return null;
+ const paso=minutos/turnosGPS.length;
+ const cron=paso===1?"* * * * *":"*/2 * * * *";
  const ts=event?.scheduledTime;
- if(event?.cron!=="* * * * *"||!Number.isSafeInteger(ts)||ts>now||now-ts>=60000)return null;
+ if(event?.cron!==cron||!Number.isSafeInteger(ts)||ts>now||now-ts>=60000)return null;
  const local=chile(ts);
  if(!local||local.hora<"05:30"||local.hora>"21:40"||chile(now).hora>"21:40")return null;
- return turnosGPS[Math.floor(ts/60000)%turnosGPS.length];
+ const minuto=Math.floor(ts/60000);
+ if(minuto%paso!==0)return null;
+ return turnosGPS[(minuto/paso)%turnosGPS.length];
 }
 
 export default {
  async fetch(){return new Response("Not Found",{status:404})},
  async scheduled(event,env){
   if(env.PILOT_GPS_ENABLED!=="true"||!env.GPS_API_KEY?.trim()||!env.PILOT_DB)return;
-  const now=Date.now(),oficina=oficinaProgramada(event,now);
+  const minutos=Number(env.PILOT_GPS_MINUTOS??5);
+  const now=Date.now(),oficina=oficinaProgramada(event,now,minutos);
   if(!oficina||!incluye(env.PILOT_GPS_OFICINAS,oficina))return;
   const bases={sanfernando:env.PILOT_DB,santiago:env.PILOT_SANTIAGO,curico:env.PILOT_CURICO,
    rancagua:env.PILOT_RANCAGUA,santacruz:env.PILOT_SANTACRUZ};
@@ -327,7 +344,7 @@ export default {
    return;
   }
   const [from,to]=rangoDiaChile(now);
-  try{await sincronizarOficina(env,oficina,bases[oficina],now,from,to)}
+  try{await sincronizarOficina(env,oficina,bases[oficina],now,from,to,minutos)}
   catch(e){
    // No registrar mensajes de fetch, URLs, respuestas, excepciones SQL o claves.
    if(e?.pausa){

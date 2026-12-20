@@ -13,10 +13,12 @@ type ProgramaOficial={visibles:(Horario & Parameters<typeof telemetria>[0][numbe
 const estadoSQL="SELECT revision,limpieza,validado,lote FROM sync_estado JOIN piloto USING(id) WHERE id=1";
 type Estado={revision:number;limpieza:string;validado:number;lote:string|null};
 function confirmacion(estado:Estado){
- const marca=estado.lote?.match(/^pendiente:(\d+):[a-f0-9]{64}$/);
- if(!marca)return null;
- const instante=Number(marca[1]),edad=Date.now()-instante;
- return edad>=0&&edad<=420000?instante:null;
+ const marca=estado.lote?.match(/^pendiente(10)?:(\d+):[a-f0-9]{64}$/);
+ const instante=Number(marca?.[2]),ahora=Date.now();
+ const hasta=instante+(marca?.[1]?12:7)*60000;
+ return instante<=ahora&&ahora<=hasta
+  ?{gpsPendiente:instante,gpsPendienteHasta:hasta}
+  :{gpsPendiente:null,gpsPendienteHasta:null};
 }
 const campos = {busNum:"bus_num",horaLlegada:"hora_llegada",horaReal:"hora_real",cancelado:"cancelado",eliminado:"eliminado",motivo:"motivo",observacion:"observacion"} as const;
 type Campo = keyof typeof campos;
@@ -42,7 +44,7 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
  }
  const meta={...dia,now:Date.now(),usuario:data.sesion.usuario,rol:data.sesion.rol,gpsHabilitado:true,realtime:!!env.REALTIME,estaciones:estacionesOficina(data.office),oficina:data.office,oficinaNombre:OFICINAS[data.office].nombre,destinos:OFICINAS[data.office].destinos,oficinas:Object.entries(OFICINAS).filter(([id])=>data.sesion!.rol==="admin"||id===data.office).map(([id,o])=>({id,nombre:o.nombre}))};
  if(estado.limpieza===dia.fecha && params.get("fecha")===dia.fecha && params.get("revision")===String(estado.revision)){
-  return json({...meta,revision:estado.revision,gpsValidado:estado.validado,gpsPendiente:confirmacion(estado),sinCambios:true});
+  return json({...meta,revision:estado.revision,gpsValidado:estado.validado,...confirmacion(estado),sinCambios:true});
  }
  // La revisión y las filas se leen en una misma transacción D1, para no
  // marcar como recibido un cambio que no está incluido en la respuesta.
@@ -100,7 +102,7 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
   const anterior=oficial?.reservas.find(x=>x.destino===r.destino&&x.slotIndex===r.slotIndex);
   rows.push({...vista(r,anterior||h||undefined),manual:true});
  }
- return json({...meta,now:Date.now(),revision,gpsValidado,gpsPendiente:confirmacion(rev.results[0] as Estado),gpsRows:oficial?telemetria(oficial.visibles):[],programacionOficial:!!oficial,programados:hs.length,rows});
+ return json({...meta,now:Date.now(),revision,gpsValidado,...confirmacion(rev.results[0] as Estado),gpsRows:oficial?telemetria(oficial.visibles):[],programacionOficial:!!oficial,programados:hs.length,rows});
 };
 function validar(k:Campo,v:unknown) {
  if(k==="cancelado"||k==="eliminado")return typeof v==="boolean";

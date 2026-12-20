@@ -327,6 +327,7 @@ test("Configuración de Workers, cinco identificadores D1 únicos y cron escalon
  assert.ok(gps.includes('PILOT_GPS_OFICINAS = "'+Object.keys(nombres).join(",")+'"'));
  assert.ok(gps.includes('PILOT_AUTO_HORARIOS = "false"'));
  assert.ok(gps.includes('PILOT_AUTO_OFICINAS = ""'));
+ assert.ok(gps.includes('PILOT_GPS_MINUTOS = "5"'));
  assert.ok(gps.includes('crons = ["* * * * *"]'));
  assert.ok(gps.includes('script_name = "flixbus-realtime-piloto"'));
 });
@@ -537,4 +538,64 @@ test("Tablero de Curicó · dos servicios a igual hora muestran estimaciones y r
   await api(path,admin,{accion:"editar",fecha,destino:r.destino,slotIndex:r.slotIndex,cambios:{busNum:i?"33":"22"}});
  }
  assert.deepEqual((await api(path,admin)).rows.filter(r=>r.oficial).map(r=>r.busNum),["22","33"]);
+});
+
+test("Intervalo opcional de 10 min · confirma en dos ciclos, evita lecturas repetidas y verifica los índices nuevos",async t=>{
+ const db=dbs.santacruz;
+ await db.batch([db.prepare("DELETE FROM horarios"),db.prepare("DELETE FROM programacion_oficial"),
+  db.prepare("UPDATE piloto SET validado=0,lote=NULL"),db.prepare("DELETE FROM turnos")]);
+ let reloj=now+240000,llamadas=0;
+ const indices=[];
+ const obs={prepare(sql){
+  if(/FROM (turnos|horarios) WHERE/.test(sql))indices.push(sql);
+  return db.prepare(sql);
+ },batch:ss=>db.batch(ss)};
+ const env={PILOT_DB:dbs.sanfernando,PILOT_SANTACRUZ:obs,PILOT_GPS_ENABLED:"true",
+  GPS_API_KEY:"test-only",PILOT_GPS_MINUTOS:"10",PILOT_GPS_OFICINAS:"santacruz",
+  PILOT_AUTO_HORARIOS:"true",PILOT_AUTO_OFICINAS:"santacruz"};
+ const rides=[mk("r1","santacruz","Rancagua","RNC")];
+ t.mock.method(Date,"now",()=>reloj);
+ t.mock.method(globalThis,"fetch",async()=>{llamadas++;return Response.json({rides})});
+ const run=(cron="*/2 * * * *")=>gps.scheduled({cron,scheduledTime:reloj},env);
+ const leer=async()=>JSON.parse(await db.prepare("SELECT datos FROM programacion_oficial").first("datos")||"null");
+ await run("* * * * *");assert.equal(llamadas,0);
+ await run();assert.equal(await leer(),null);
+ assert.match(await db.prepare("SELECT lote FROM piloto").first("lote"),/^pendiente10:/);
+ for(let i=0;i<5;i++){reloj+=120000;await run()}
+ assert.equal(llamadas,2);
+ const original=await leer();
+ assert.equal(original.minutos,10);
+ assert.equal(indices.length,4);
+ indices.length=0;
+ reloj+=600000;await run();
+ assert.deepEqual(await leer(),original);
+ const r=original.visibles[0];
+ await db.prepare("INSERT INTO turnos(fecha,destino,slot_index,hora_plan,bus_num,updated_at) VALUES(?,?,?,?,?,?)")
+  .bind(original.fecha,r.destino,r.slotIndex,r.horaPlan,"22",new Date(reloj).toISOString()).run();
+ rides[0].calls[0].departure.scheduled="2026-11-20T11:45:00Z";
+ reloj+=600000;await run();
+ assert.equal((await leer()).visibles[0].slotIndex,r.slotIndex);
+ assert.equal((await leer()).visibles[0].horaPlan,"08:45");
+ assert.equal(indices.length,0);
+ rides.push(mk("r2","santacruz","Rancagua","RNC"));
+ reloj+=600000;await run();
+ assert.equal(indices.length,2);
+ const final=await leer();
+ assert.equal(final.visibles.length,2);
+ assert.equal(await db.prepare("SELECT bus_num FROM turnos WHERE slot_index=?").bind(r.slotIndex).first("bus_num"),"22");
+ assert.notEqual(final.visibles[0].slotIndex,final.visibles[1].slotIndex);
+});
+
+test("El tablero respeta la espera de diez minutos y oculta una confirmación vencida",async()=>{
+ const path="turnos?oficina=rancagua",db=dbs.rancagua;
+ const guardar=ts=>db.prepare("UPDATE piloto SET lote=?").bind("pendiente10:"+ts+":"+"a".repeat(64)).run();
+ const ts=Date.now()-540000;
+ await guardar(ts);
+ try{
+  const d=await api(path,admin);
+  assert.equal(d.gpsPendiente,ts);
+  assert.equal(d.gpsPendienteHasta,ts+720000);
+  await guardar(ts-240000);
+  assert.equal((await api(path,admin)).gpsPendienteHasta,null);
+ }finally{await db.prepare("UPDATE piloto SET lote=NULL").run()}
 });

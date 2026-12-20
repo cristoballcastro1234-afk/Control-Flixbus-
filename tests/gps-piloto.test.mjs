@@ -160,3 +160,35 @@ test("Curicó · dos carreras simultáneas conservan índices y no absorben un r
  assert.equal(motivoCobertura(rows,[{...base[0],destino:"stgo"}],null),"destino_ausente");
  assert.equal(motivoCobertura(rows,[{...base[0],horaPlan:"05:30"}],null),"extremos_del_dia");
 });
+
+test("El modo opcional de diez minutos respeta turnos, horarios de Chile y límites de peticiones",()=>{
+ for(const inicio of ["2026-06-01T04:00:00Z","2026-11-20T03:00:00Z"]){
+  const prev=new Map(),totales={},base=Date.parse(inicio);
+  for(let m=0;m<1440;m++){
+   const ts=base+m*60000;
+   const turno=(minutos,cron)=>oficinaProgramada({scheduledTime:ts,cron},ts+15000,minutos);
+   assert.equal(turno(10,"* * * * *"),null);
+   assert.equal(turno(5,"*/2 * * * *"),null);
+   assert.equal(turno(0,"* * * * *"),null);
+   const o=turno(10,"*/2 * * * *");
+   if(m<330||m>1300||m%2===1){assert.equal(o,null);continue}
+   assert.ok(Object.hasOwn(ESTACIONES,o));
+   if(prev.has(o))assert.equal(ts-prev.get(o),600000);
+   prev.set(o,ts);totales[o]=(totales[o]||0)+1;
+  }
+  assert.deepEqual(totales,{sanfernando:98,santiago:97,curico:97,rancagua:97,santacruz:97});
+ }
+});
+
+test("Una baja exige dos ciclos válidos del mismo modo, sin confundir una consulta fallida con una baja",()=>{
+ const rows=["08:30","08:45","09:00","09:30"].map((horaPlan,i)=>({rideId:String(i),destino:"cur",horaPlan,tipo:"",terminal:""}));
+ const menos=rows.slice(1);
+ const inicial=generarPrograma(rows,[],[],null,now,10);
+ const pendiente=generarPrograma(menos,[],[],inicial,now+600000,10);
+ assert.equal(pendiente.visibles.length,4);
+ const prueba=(minutos,espera)=>generarPrograma(menos,[],[],pendiente,now+600000+espera*60000,minutos).visibles.length;
+ assert.equal(prueba(10,10),3);
+ assert.equal(prueba(10,20),4);
+ assert.equal(prueba(5,5),4);
+ assert.equal(prueba(10,5),4);
+});
