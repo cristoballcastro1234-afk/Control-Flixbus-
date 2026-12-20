@@ -24,7 +24,14 @@ const campos = {busNum:"bus_num",horaLlegada:"hora_llegada",horaReal:"hora_real"
 type Campo = keyof typeof campos;
 const seleccionar = "SELECT destino,slot_index AS slotIndex,hora_plan AS horaPlan,bus_num AS busNum,hora_llegada AS horaLlegada,hora_real AS horaReal,cancelado,eliminado,tipo,terminal,motivo,observacion,updated_at AS updatedAt,updated_by AS updatedBy FROM turnos";
 const horarios = "SELECT destino,slot_index AS slotIndex,hora_plan AS horaPlan,tipo,terminal FROM horarios";
-function vista(t:Turno,h?:Horario) {return {...t, horaPlan:(h?.horaPlan||t.horaPlan).padStart(5,"0"),cancelado:!!t.cancelado,eliminado:!!t.eliminado,tipo:t.destino==="stgo"?(h?h.tipo||"directo":t.tipo||"directo"):"",terminal:t.destino==="stgo"?(h?h.terminal||"sur":t.terminal||"sur"):"",manual:!h};}
+function vista(oficina:Oficina,t:Turno,h?:Horario) {
+ const haciaSantiago=t.destino==="stgo";
+ // Un registro sin programación vinculada conserva solo los datos anotados.
+ const tipo=haciaSantiago?(h?h.tipo||"directo":t.tipo||""):"";
+ const terminal=!haciaSantiago?"":oficina==="santiago"?"san-borja":h?h.terminal||"sur":t.terminal||"";
+ return {...t,horaPlan:(h?.horaPlan||t.horaPlan).padStart(5,"0"),
+  cancelado:!!t.cancelado,eliminado:!!t.eliminado,tipo,terminal,manual:!h};
+}
 export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,request}) => {
  if(!data.sesion)return json({error:"No autenticado"},401);
  const dia=diaChile();
@@ -87,20 +94,13 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
   if(total>1)orden.set(grupo,ordenGrupo);
   const k=r.destino+":"+r.slotIndex;
   const real=porId.get(k); porId.delete(k);
-  return {...vista(real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r),...(oficial?{horaPlan:r.horaPlan,oficial:true}:{}),...(total>1?{simultanea:ordenGrupo+"/"+total}:{})};
+  return {...vista(data.office,real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r),...(oficial?{horaPlan:r.horaPlan,oficial:true}:{}),...(total>1?{simultanea:ordenGrupo+"/"+total}:{})};
  });
- // Los registros diarios heredados pueden tener un ID distinto al del horario.
- // Si existe una coincidencia inequívoca por destino y hora, usar sus metadatos
- // pero conservar el ID del registro (y su condición de extra) para no perder datos.
- const porHora=new Map<string,Horario|null>();
- for(const h of hs){
-  const k=h.destino+":"+h.horaPlan.padStart(5,"0");
-  porHora.set(k,porHora.has(k)?null:h);
- }
+ // Una coincidencia de hora no identifica una carrera. Un extra puede
+ // tener un terminal diferente incluso si coincide con un servicio oficial.
  for(const r of porId.values()){
-  const h=porHora.get(r.destino+":"+r.horaPlan.padStart(5,"0"));
   const anterior=oficial?.reservas.find(x=>x.destino===r.destino&&x.slotIndex===r.slotIndex);
-  rows.push({...vista(r,anterior||h||undefined),manual:true});
+  rows.push({...vista(data.office,r,anterior||undefined),manual:true});
  }
  return json({...meta,now:Date.now(),revision,gpsValidado,...confirmacion(rev.results[0] as Estado),gpsRows:oficial?telemetria(oficial.visibles):[],programacionOficial:!!oficial,programados:hs.length,rows});
 };
@@ -128,9 +128,9 @@ export const onRequestPost:PagesFunction<Env,string,Contexto> = async ({env,data
   const id=typeof p.slotIndex==="number"?p.slotIndex:NaN;
   if(!Number.isSafeInteger(id)||id<1000000000000)return json({error:"Identificador inválido"},400);
   if(diaChile().fecha!==dia.fecha)return json({error:"Cambió el día operativo. Actualiza el tablero."},409);
-  const creada=await data.officeDb.prepare(`INSERT INTO turnos(fecha,destino,slot_index,hora_plan,updated_at,updated_by)
-    SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM horarios WHERE destino=? AND slot_index=?)
-    ON CONFLICT(fecha,destino,slot_index) DO NOTHING`).bind(dia.fecha,destino,id,p.horaPlan,ahora,quien,destino,id).run();
+  const creada=await data.officeDb.prepare(`INSERT INTO turnos(fecha,destino,slot_index,hora_plan,updated_at,updated_by,terminal)
+    SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM horarios WHERE destino=? AND slot_index=?)
+    ON CONFLICT(fecha,destino,slot_index) DO NOTHING`).bind(dia.fecha,destino,id,p.horaPlan,ahora,quien,data.office==="santiago"&&destino==="stgo"?"san-borja":null,destino,id).run();
   if(!creada.meta.changes){
    const retry=await data.officeDb.prepare(seleccionar+" WHERE fecha=? AND destino=? AND slot_index=?").bind(dia.fecha,destino,id).first<Turno>();
    if(!retry||retry.horaPlan!==p.horaPlan)return json({error:"El identificador ya está en uso"},409);

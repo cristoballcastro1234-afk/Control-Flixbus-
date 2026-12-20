@@ -21,7 +21,9 @@ export const onRequestPost:PagesFunction<Env,string,Datos>=async({env,data,reque
   return json({ok:true});
  }
  if(typeof p.grupo!=="string"||!["semana","domingo"].includes(p.grupo)||(p.accion!=="importar"&&!horaValida(p.horaPlan)))return json({error:"Horario inválido"},400);
- const tipo=String(p.tipo||(destino==="stgo"?"directo":"")),terminal=String(p.terminal||(destino==="stgo"?"sur":""));
+ const tipo=String(p.tipo||(destino==="stgo"?"directo":"")),terminal=String(p.terminal||(destino==="stgo"?(data.office==="santiago"?"san-borja":"sur"):""));
+ if(data.office==="santiago"&&destino==="stgo"&&terminal!=="san-borja")
+  return json({error:"La salida desde Terminal Sur tiene como destino San Borja."},400);
  if(!["","directo","indirecto"].includes(tipo)||!["","sur","san-borja"].includes(terminal)||(destino!=="stgo"&&(tipo||terminal)))return json({error:"Ruta o terminal inválido"},400);
  if(p.accion==="importar"){
   const horas=p.horas;

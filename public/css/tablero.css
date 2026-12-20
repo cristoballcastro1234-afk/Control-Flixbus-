@@ -318,10 +318,31 @@ dialog{border:1px solid #d4dfd3;border-radius:16px;padding:22px;width:min(94vw,4
  #tablero .fila .hora-campo .now{padding:4px;font-size:11px}
 }
 
-/* Piloto GPS: indicación compacta, no sustituye campos operativos. */
+/* Información GPS junto al registro del turno. */
 .gps-estado{margin:6px 0 10px;padding:8px 10px;background:#dce8f2;color:#284c70;border-radius:7px;font-weight:650;font-size:12px}.gps-line{grid-column:1/-1;grid-row:auto;padding:5px 7px;background:#e2ebf1;color:#284c70;border-radius:6px;font-weight:650;font-size:12px;line-height:1.4;overflow-wrap:anywhere}@media print{.gps-line,.gps-estado{display:none!important}}
 
 .gps-directo{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border-radius:9px;font-size:13px;font-weight:650;min-height:40px}
 
 @media(min-width:1100px){#tablero.desktop-columns.four-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #oficinaSelect[hidden],.gps-directo[hidden]{display:none!important}
+
+#etiquetaOficina:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:650;margin:6px 0}
+#oficinaSelect{max-width:100%;width:auto}
+.ruta-dia{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:8px 0;color:var(--green-dark)}
+.ruta-dia strong{font-size:17px}
+.ruta-dia span,.otras-filas{font-size:13px;color:var(--sub);line-height:1.45}
+.otras-filas{margin:-3px 0 12px}
+#filtro{width:auto;max-width:230px}
+@media(max-width:800px){
+ .tabs{grid-template-columns:repeat(auto-fit,minmax(88px,1fr))}
+ .tabs button{overflow-wrap:anywhere}
+ #filtro{width:100%;max-width:100%;min-width:0}
+ .ruta-dia{display:grid}
+}
+@media(min-width:801px){
+ #tablero:not(.desktop-columns) .grupo:not([data-destino=stgo]) :is(.fila,.columnas){grid-template-columns:76px minmax(72px,1fr) minmax(120px,1fr) minmax(120px,1fr) minmax(108px,1fr) 140px}
+}
+
+#cambiarOrigen[hidden],#etiquetaOficina[hidden]{display:none!important}
+#cambiarOrigen{margin-left:auto;min-height:30px;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:800px){#cambiarOrigen{margin-left:0;justify-self:start}}
