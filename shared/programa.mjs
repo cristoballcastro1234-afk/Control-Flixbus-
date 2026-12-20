@@ -21,7 +21,7 @@ export function leerPrograma(raw, oficina, fecha) {
   if (p.estacion!==station.id || p.fecha!==fecha || !Number.isSafeInteger(p.actualizado) ||
       ![p.visibles,p.reservas,p.ausencias].every(a=>Array.isArray(a)&&a.length<=600) ||
       !p.visibles.length) return null;
-  const ids=new Map(), slots=new Set(), horas=new Set(), visibles=new Set();
+  const ids=new Map(), slots=new Set(), visibles=new Set();
   for (const r of p.reservas) {
    const key=r.destino+":"+r.slotIndex;
    if (typeof r.rideId!=="string" || !r.rideId.trim() || r.rideId.length>100 ||
@@ -33,12 +33,11 @@ export function leerPrograma(raw, oficina, fecha) {
    slots.add(key);
   }
   for (const r of p.visibles) {
-   const slot=ids.get(r.rideId), key=r.destino+":"+r.horaPlan;
-   if (!slot || visibles.has(r.rideId) || horas.has(key) ||
+   const slot=ids.get(r.rideId);
+   if (!slot || visibles.has(r.rideId) ||
        ["destino","slotIndex","horaPlan","tipo","terminal"].some(k=>r[k]!==slot[k]) ||
        !desvio(r.llegada) || !desvio(r.salida) || typeof r.gps!=="boolean") return null;
    visibles.add(r.rideId);
-   horas.add(key);
   }
   if (new Set(p.ausencias).size!==p.ausencias.length ||
       p.ausencias.some(id=>!visibles.has(id))) return null;

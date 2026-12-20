@@ -74,10 +74,18 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
  }
  const hs=oficial?oficial.visibles.map(r=>({destino:r.destino,slotIndex:r.slotIndex,horaPlan:r.horaPlan,tipo:r.tipo,terminal:r.terminal})):respaldo;
  const porId=new Map(ts.map(r=>[r.destino+":"+r.slotIndex,r]));
+ const totales=new Map<string,number>(),orden=new Map<string,number>();
+ if(oficial)for(const h of hs){
+  const grupo=h.destino+":"+h.horaPlan;
+  totales.set(grupo,(totales.get(grupo)||0)+1);
+ }
  const rows=hs.map(r=>{
+  const grupo=r.destino+":"+r.horaPlan,total=totales.get(grupo)||0;
+  const ordenGrupo=(orden.get(grupo)||0)+1;
+  if(total>1)orden.set(grupo,ordenGrupo);
   const k=r.destino+":"+r.slotIndex;
   const real=porId.get(k); porId.delete(k);
-  return {...vista(real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r),...(oficial?{horaPlan:r.horaPlan,oficial:true}:{})};
+  return {...vista(real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r),...(oficial?{horaPlan:r.horaPlan,oficial:true}:{}),...(total>1?{simultanea:ordenGrupo+"/"+total}:{})};
  });
  // Los registros diarios heredados pueden tener un ID distinto al del horario.
  // Si existe una coincidencia inequívoca por destino y hora, usar sus metadatos

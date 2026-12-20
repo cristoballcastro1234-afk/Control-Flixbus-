@@ -14,7 +14,8 @@ PILOT_GPS_OFICINAS = "sanfernando,santiago,curico,rancagua,santacruz"
 PILOT_AUTO_OFICINAS = ""
 
 [triggers]
-crons = ["*/5 * * * *"]
+# Una estación por minuto, cada estación una vez por ciclo de cinco minutos.
+crons = ["* * * * *"]
 
 [[d1_databases]]
 binding = "PILOT_DB"

@@ -72,36 +72,53 @@ export function normalizarEstacion(payload,oficina,now){
  if(new Set(rows.map(x=>x.rideId)).size!==rows.length)throw Error("IDs repetidos del proveedor");
  return {fecha,actualizado:now,rows,omitidas:payload.rides.length-rows.length};
 }
-export function coberturaSegura(nuevos,base,anterior){
- if(!nuevos.length||nuevos.length>600)return false;
- // Mantener inequívoca la asociación inicial con los respaldos.
- if(new Set(nuevos.map(r=>r.rideId)).size!==nuevos.length||new Set(nuevos.map(r=>r.destino+":"+r.horaPlan)).size!==nuevos.length)return false;
+// La identidad de una salida es la carrera del proveedor. Su hora puede
+// cambiar o coincidir con la de otro servicio del mismo destino.
+export function motivoCobertura(nuevos,base,anterior){
+ if(!nuevos.length)return "sin_salidas";
+ if(nuevos.length>600)return "exceso_salidas";
+ if(nuevos.some(r=>typeof r.rideId!=="string"||!r.rideId.trim())||
+    new Set(nuevos.map(r=>r.rideId)).size!==nuevos.length)return "identidad_ambigua";
  const old=anterior?.visibles?.length?anterior.visibles:base;
- if(!Array.isArray(old)||!old.length)return true; // primera programación en una oficina nueva
+ if(!old?.length)return null;
  const present=new Set(nuevos.map(r=>r.destino));
- if(old.some(r=>!present.has(r.destino)))return false; // un destino completo no puede desaparecer súbitamente
- if(nuevos.length<Math.ceil(old.length*.7))return false;
- // Falta una proporción significativa de horarios o los extremos: conservar último estado bueno.
+ if(old.some(r=>!present.has(r.destino)))return "destino_ausente";
+ if(nuevos.length<Math.ceil(old.length*.7))return "caida_total";
  const min=x=>Number(x.horaPlan.slice(0,2))*60+Number(x.horaPlan.slice(3));
  for(const d of new Set(old.map(r=>r.destino))){
   const was=old.filter(x=>x.destino===d).map(min),next=nuevos.filter(x=>x.destino===d).map(min);
-  if(next.length<Math.max(1,Math.ceil(was.length*.65)))return false;
-  if(Math.min(...next)>Math.min(...was)+90||Math.max(...next)<Math.max(...was)-90)return false;
+  if(next.length<Math.max(1,Math.ceil(was.length*.65)))return "caida_por_destino";
+  if(Math.min(...next)>Math.min(...was)+90||Math.max(...next)<Math.max(...was)-90)return "extremos_del_dia";
  }
- return true;
+ return null;
+}
+export function coberturaSegura(nuevos,base,anterior){
+ return motivoCobertura(nuevos,base,anterior)===null;
 }
 // El índice pertenece a la carrera durante toda la jornada. La primera
 // vinculación usa exclusivamente horarios de respaldo sin ambigüedad.
 const clave=r=>r.destino+":"+r.slotIndex;
 const plan=r=>r.destino+":"+r.horaPlan;
+function simultaneos(rows){
+ const vistos=new Set(),repetidos=new Set();
+ for(const r of rows){
+  const k=plan(r);
+  if(vistos.has(k))repetidos.add(k);
+  vistos.add(k);
+ }
+ return repetidos;
+}
 function asignarHorarios(nuevos,base,turnos,prev){
  const reservas=new Map((prev?.reservas||[]).map(r=>[r.rideId,r]));
  const usados=new Set([...reservas.values()].map(clave));
  const ocupados=new Set([...base,...turnos].map(clave));
  const registros=new Map(turnos.map(t=>[clave(t),t]));
  const candidatos=new Map(),siguientes=new Map(),visibles=[];
+ const comunes=simultaneos(nuevos);
  for(const h of base){
-  if(usados.has(clave(h)))continue;
+  // No elegir arbitrariamente qué carrera recibe las anotaciones del
+  // respaldo. El registro ambiguo se conserva por separado en el tablero.
+  if(usados.has(clave(h))||comunes.has(plan(h)))continue;
   const t=registros.get(clave(h));
   if(t&&plan(t)!==plan(h))continue;
   candidatos.set(plan(h),candidatos.has(plan(h))?null:h);
@@ -132,9 +149,12 @@ export function generarPrograma(nuevos,base,turnos,prev,now){
  // Una ausencia solo se confirma en dos lecturas completas sucesivas.
  const intervalo=now-(prev?.validado??prev?.actualizado);
  const prevAusencias=new Set(intervalo>=240000&&intervalo<=420000?prev?.ausencias||[]:[]),present=new Set(nuevos.map(x=>x.rideId)),ausencias=[];
+ const conocidas=new Set(prev?.reservas.map(r=>r.rideId)||[]);
+ const reasignadas=new Set(assigned.visibles.filter(r=>!conocidas.has(r.rideId)).map(plan));
  for(const old of prev?.visibles||[]){
   if(!present.has(old.rideId)&&!prevAusencias.has(old.rideId)){
-   if(assigned.visibles.some(r=>r.destino===old.destino&&r.horaPlan===old.horaPlan))throw Error("Horario reasignado ambiguamente");
+   if(reasignadas.has(plan(old)))
+    throw Error("Horario reasignado ambiguamente");
    assigned.visibles.push({...old,llegada:null,salida:null,gps:false});ausencias.push(old.rideId);
   }
  }
@@ -202,9 +222,11 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
   db.prepare("SELECT revision FROM sync_estado WHERE id=1")
  ]);
  const counts=Object.fromEntries(station.destinos.map(d=>[d,dato.rows.filter(r=>r.destino===d).length]));
- console.log("GPS piloto",oficina,{reconocidas:dato.rows.length,omitidas:dato.omitidas,respaldo:b.results.length,counts});
+ const comunes=simultaneos(dato.rows);
+ console.log("GPS piloto",oficina,{reconocidas:dato.rows.length,omitidas:dato.omitidas,
+  respaldo:b.results.length,gruposSimultaneos:comunes.size,counts});
  // Sin contrato confirmado no deducir bajas a partir de servicios no interpretados.
- if(dato.omitidas||!coberturaSegura(dato.rows,[],null))
+ if(dato.omitidas)
   throw Error("Cobertura no comprobada");
  const raw=p.results[0]?.datos;
  const prev=leerPrograma(raw,oficina,dato.fecha);
@@ -212,6 +234,11 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
  // Una vez publicado el día, contrastar con la última lectura oficial.
  // Un horario de contingencia antiguo no debe gobernar los cambios del GPS.
  if(prev)prev.validado=identity.validado;
+ const motivo=motivoCobertura(dato.rows,b.results,prev);
+ if(motivo){
+  console.warn("GPS piloto: cobertura insuficiente",oficina,motivo,prev?"oficial":"respaldo");
+  return;
+ }
  const nuevo=generarPrograma(dato.rows,b.results,t.results,prev,now);
  nuevo.estacion=station.id;
  nuevo.fecha=dato.fecha;
@@ -224,8 +251,10 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
 
  // La primera carga sin referencia local, o con menos salidas por destino,
  // requiere dos ciclos distintos y concordantes de una estación verificada.
- const confirmar=!prev&&(!b.results.length||
-   station.destinos.some(d=>counts[d]<b.results.filter(r=>r.destino===d).length));
+ const previos=new Map(prev?.visibles.map(r=>[r.rideId,plan(r)])||[]);
+ const nuevaCoincidencia=comunes.size>0&&dato.rows.some(r=>comunes.has(plan(r))&&previos.get(r.rideId)!==plan(r));
+ const confirmar=nuevaCoincidencia||(!prev&&(!b.results.length||
+   station.destinos.some(d=>counts[d]<b.results.filter(r=>r.destino===d).length)));
  if(confirmar){
   const huella=await huellaDiaria(nuevo);
   const [estado,instante,anterior]=String(identity.lote||"").split(":");
@@ -261,17 +290,26 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
  }
 }
 
+// Orden fijo. Deshabilitar una oficina no debe adelantar a las demás ni
+// aumentar el número de peticiones por terminal. Ignorar el cron anterior
+// durante la propagación del cambio de configuración.
+const turnosGPS=["sanfernando","santiago","curico","rancagua","santacruz"];
+export function oficinaProgramada(event,now){
+ const ts=event?.scheduledTime;
+ if(event?.cron!=="* * * * *"||!Number.isSafeInteger(ts)||ts>now||now-ts>=60000)return null;
+ const local=chile(ts);
+ if(!local||local.hora<"05:30"||local.hora>"21:40"||chile(now).hora>"21:40")return null;
+ return turnosGPS[Math.floor(ts/60000)%turnosGPS.length];
+}
+
 export default {
  async fetch(){return new Response("Not Found",{status:404})},
  async scheduled(event,env){
   if(env.PILOT_GPS_ENABLED!=="true"||!env.GPS_API_KEY?.trim()||!env.PILOT_DB)return;
-  const now=Date.now(),loc=chile(now);
-  if(event?.scheduledTime&&now-event.scheduledTime>=300000)return;
-  if(loc.hora<"05:30"||loc.hora>"21:40")return;
+  const now=Date.now(),oficina=oficinaProgramada(event,now);
+  if(!oficina||!incluye(env.PILOT_GPS_OFICINAS,oficina))return;
   const bases={sanfernando:env.PILOT_DB,santiago:env.PILOT_SANTIAGO,curico:env.PILOT_CURICO,
    rancagua:env.PILOT_RANCAGUA,santacruz:env.PILOT_SANTACRUZ};
-  const oficinas=Object.keys(bases).filter(o=>incluye(env.PILOT_GPS_OFICINAS,o));
-  if(!oficinas.length)return;
   // Una autorización parcial nunca habilita peticiones a las demás estaciones.
   try{
    const control=await env.PILOT_DB.prepare(`SELECT pausado_hasta,
@@ -289,22 +327,20 @@ export default {
    return;
   }
   const [from,to]=rangoDiaChile(now);
-  for(const oficina of oficinas){
-   try{await sincronizarOficina(env,oficina,bases[oficina],now,from,to)}
-   catch(e){
-    // No registrar mensajes de fetch, URLs, respuestas, excepciones SQL o claves.
-    if(e?.pausa){
-     await env.PILOT_DB.prepare("UPDATE piloto SET pausado_hasta=max(pausado_hasta,?) WHERE id=1").bind(e.pausa).run();
-     console.warn("GPS piloto: pausa de proveedor",oficina,e.codigo);
-     return;
-    }
-    const causas=["Binding incorrecto","Respuesta parcial del proveedor","Respuesta del proveedor no válida",
-     "HTTP incompleto","Respuesta demasiado grande","Cobertura no comprobada","Documento no válido",
-     "Cobertura oficial insuficiente","Cambio de destino","Respaldo ambiguo","Horario reasignado ambiguamente",
-     "IDs repetidos del proveedor","Demasiados cambios"];
-    console.warn("GPS piloto: ciclo descartado, se conserva respaldo",oficina,
-     causas.includes(e?.message)?e.message:"Error al consultar o procesar la respuesta");
+  try{await sincronizarOficina(env,oficina,bases[oficina],now,from,to)}
+  catch(e){
+   // No registrar mensajes de fetch, URLs, respuestas, excepciones SQL o claves.
+   if(e?.pausa){
+    await env.PILOT_DB.prepare("UPDATE piloto SET pausado_hasta=max(pausado_hasta,?) WHERE id=1").bind(e.pausa).run();
+    console.warn("GPS piloto: pausa de proveedor",oficina,e.codigo);
+    return;
    }
+   const causas=["Binding incorrecto","Respuesta parcial del proveedor","Respuesta del proveedor no válida",
+    "HTTP incompleto","Respuesta demasiado grande","Cobertura no comprobada","Documento no válido",
+    "Cobertura oficial insuficiente","Cambio de destino","Respaldo ambiguo","Horario reasignado ambiguamente",
+    "IDs repetidos del proveedor","Demasiados cambios"];
+   console.warn("GPS piloto: ciclo descartado, se conserva respaldo",oficina,
+    causas.includes(e?.message)?e.message:"Error al consultar o procesar la respuesta");
   }
  }
 };

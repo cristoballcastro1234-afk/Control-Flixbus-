@@ -57,9 +57,10 @@ test("La escritura exige ambas autorizaciones y se limita a oficinas verificadas
  assert.equal(escrituraAutorizada(env,"sanfernando"),false);
  assert.equal(escrituraAutorizada(env,"desconocida"),false);
 });
-test("Rechaza servicios ambiguos para la visualización incluso sin respaldo local",()=>{
+test("Rechaza identidades repetidas y permite dos carreras distintas a la misma hora",()=>{
  const a={rideId:"a",destino:"cur",horaPlan:"08:30"};
- assert.equal(coberturaSegura([a,{...a,rideId:"b"}],[],null),false);
+ assert.equal(coberturaSegura([a,{...a}],[],null),false);
+ assert.equal(coberturaSegura([a,{...a,rideId:"b"}],[],null),true);
  assert.equal(coberturaSegura([a,{...a,horaPlan:"09:30"}],[],null),false);
  assert.equal(coberturaSegura([a,{...a,rideId:"b",horaPlan:"09:30"}],[],null),true);
 });
@@ -114,4 +115,48 @@ test("La importación offline solo inicializa un grupo vacío de la oficina corr
   db.exec("DELETE FROM horarios");db.exec(otro);
   assert.equal(db.prepare("SELECT count(*) AS n FROM horarios").get().n,0);
  }finally{db.close()}
+});
+
+import {oficinaProgramada} from "../worker/gps-piloto.mjs";
+test("Cron escalonado reparte cada ventana entre las cinco estaciones, también con horario de invierno",()=>{
+ for(const start of ["2026-11-20T08:30:00Z","2026-06-01T09:30:00Z"]){
+  const inicio=Date.parse(start),adelanto=new Map(),conteo={};
+  const turno=(ts,delay=0,cron="* * * * *")=>oficinaProgramada({scheduledTime:ts,cron},ts+delay);
+  for(let minuto=-1;minuto<=971;minuto++){
+   const ts=inicio+minuto*60000,o=turno(ts,10000);
+   if(minuto<0||minuto>970){assert.equal(o,null);continue}
+   assert.equal(o,["sanfernando","santiago","curico","rancagua","santacruz"][minuto%5]);
+   if(adelanto.has(o))assert.equal(ts-adelanto.get(o),300000);
+   adelanto.set(o,ts);
+   conteo[o]=(conteo[o]||0)+1;
+  }
+  assert.deepEqual(conteo,{sanfernando:195,santiago:194,curico:194,rancagua:194,santacruz:194});
+  assert.equal(turno(inicio,0,"*/5 * * * *"),null);
+  assert.equal(turno(inicio,61000),null);
+  assert.equal(turno(inicio,-1),null);
+ }
+});
+
+import {leerPrograma} from "../shared/programa.mjs";
+import {motivoCobertura} from "../worker/gps-piloto.mjs";
+test("Curicó · dos carreras simultáneas conservan índices y no absorben un registro previo ambiguo",()=>{
+ const rides=["uno","dos"].map(id=>mk(id,"curico","San Fernando","SFN"));
+ const {rows,fecha}=normalizarEstacion({rides},"curico",now);
+ const base=[{destino:"sanf",horaPlan:"08:30",slotIndex:4}];
+ const primero=generarPrograma(rows,base,base,null,now);
+ const doc={...primero,fecha,estacion:ESTACIONES.curico.id};
+ const validado=leerPrograma(JSON.stringify(doc),"curico",fecha);
+ assert.equal(validado.visibles.length,2);
+ assert.equal(new Set(validado.visibles.map(r=>r.slotIndex)).size,2);
+ assert.ok(validado.visibles.every(r=>r.slotIndex!==4));
+ const corrupto=structuredClone(doc);
+ corrupto.reservas[0].slotIndex=corrupto.reservas[1].slotIndex;
+ assert.equal(leerPrograma(JSON.stringify(corrupto),"curico",fecha),null);
+ const siguiente=generarPrograma([{...rows[1],horaPlan:"08:50"},rows[0]],base,base,validado,now+300000);
+ for(const r of siguiente.visibles)
+  assert.equal(r.slotIndex,primero.visibles.find(t=>t.rideId===r.rideId).slotIndex);
+ assert.throws(()=>prepararRespaldo("curico","2026-11-20",{rides}),/simultáneos/);
+ assert.equal(motivoCobertura([],base,null),"sin_salidas");
+ assert.equal(motivoCobertura(rows,[{...base[0],destino:"stgo"}],null),"destino_ausente");
+ assert.equal(motivoCobertura(rows,[{...base[0],horaPlan:"05:30"}],null),"extremos_del_dia");
 });

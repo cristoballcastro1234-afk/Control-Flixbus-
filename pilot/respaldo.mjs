@@ -9,6 +9,9 @@ export function prepararRespaldo(oficina,dia,payload){
  if(!Object.hasOwn(ESTACIONES,oficina)||!/^\d{4}-\d{2}-\d{2}$/.test(dia)||
     !Number.isFinite(n)||new Date(n).toISOString().slice(0,10)!==dia)throw Error("Oficina o fecha inválida");
  const {rows,omitidas}=normalizarEstacion(payload,oficina,n);
+ // La tabla permanente no guarda identidad de carrera.
+ if(new Set(rows.map(r=>r.destino+":"+r.horaPlan)).size!==rows.length)
+  throw Error("Horarios simultáneos requieren la programación oficial");
  if(omitidas||!coberturaSegura(rows,[],null))throw Error("Revisar cobertura y estación antes de importar");
  const domingo=new Date(n).getUTCDay()===0;
  const grupo=domingo?"domingo":"semana";
