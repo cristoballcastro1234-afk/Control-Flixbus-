@@ -1,7 +1,7 @@
 export const ESTACIONES={
  sanfernando:{id:"7628e209-3267-4fff-bf99-7255e109a9fc",destinos:["stgo","cur","scrz"]},
- santiago:{id:"e69c534e-f6ab-40d6-8b2e-82daa155971e",destinos:["sanf","cur","rgua","scrz"]},
- curico:{id:"81153994-0f99-48c7-8bf8-fc1d7ecc2fc0",destinos:["stgo","sanf","rgua","scrz"]},
+ santiago:{id:"e69c534e-f6ab-40d6-8b2e-82daa155971e",destinos:["sanf","cur","rgua","scrz","stgo"]},
+ curico:{id:"81153994-0f99-48c7-8bf8-fc1d7ecc2fc0",destinos:["stgo","sanf","rgua","scrz","valdivia","pmontt"]},
  rancagua:{id:"9c7426d7-3d58-43aa-a839-c406e53be5e9",destinos:["stgo","sanf","cur","scrz"]},
  santacruz:{id:"23b9fd59-ce00-447d-bdd8-6e6f43f8f63a",destinos:["stgo","sanf","cur","rgua"]}
 };
@@ -29,6 +29,7 @@ export function leerPrograma(raw, oficina, fecha) {
        !Number.isSafeInteger(r.slotIndex) || r.slotIndex<0 || !hora(r.horaPlan)) return null;
    if (r.destino==="stgo" ? (!["directo","indirecto"].includes(r.tipo) ||
        !["sur","san-borja"].includes(r.terminal)) : (r.tipo!==""||r.terminal!=="")) return null;
+   if(oficina==="santiago"&&r.destino==="stgo"&&r.terminal!=="san-borja")return null;
    ids.set(r.rideId,r);
    slots.add(key);
   }

@@ -34,7 +34,7 @@ export function rangoDiaChile(now){
 function canon(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ")}
 function destinoCiudad(name){
  const city=canon(name);
- return ({"santiago":"stgo","santiago de chile":"stgo","curico":"cur","santa cruz":"scrz","san fernando":"sanf","rancagua":"rgua"})[city]||null;
+ return ({"santiago":"stgo","santiago de chile":"stgo","curico":"cur","santa cruz":"scrz","san fernando":"sanf","rancagua":"rgua","valdivia":"valdivia","puerto montt":"pmontt"})[city]||null;
 }
 function desvio(call,fecha,now){
  const d=call?.deviation;
@@ -65,6 +65,7 @@ export function normalizarEstacion(payload,oficina,now){
      new Set(ride.calls.map(c=>c.sequence)).size!==ride.calls.length){descartar("secuencia");continue}
   const match=ride.calls.filter(x=>x?.stop?.id===station.id);if(match.length!==1){descartar("estacion");continue}
   const origin=match[0],at=chile(origin.departure?.scheduled);
+  if(oficina==="santiago"&&origin.stop.code&&origin.stop.code!=="STSU"){descartar("estacion");continue}
   if(!at){descartar("hora");continue}
   // Los recorridos nocturnos pueden traer una parada del día contiguo.
   // Filtrar por la salida local de la estación, nunca por la fecha UTC del viaje.
@@ -78,7 +79,7 @@ export function normalizarEstacion(payload,oficina,now){
   const destino=destinoCiudad(final.city?.name);
   // Un terminal también anuncia viajes a otras ciudades. Solo excluir
   // destinos finales explícitos, nunca paradas inválidas ni otra estación.
-  if(!destino||!station.destinos.includes(destino)){
+  if(!destino||!station.destinos.includes(destino)||(oficina==="santiago"&&destino==="stgo"&&final.code!=="SNTG")){
    if(typeof final.city?.name==="string"&&final.city.name.trim()&&typeof final.code==="string"&&final.code.trim())fueraDeRed++;
    else descartar("destino");
    continue;

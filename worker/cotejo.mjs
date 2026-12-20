@@ -3,7 +3,7 @@
 import {ESTACIONES,leerPrograma} from "../shared/programa.mjs";
 const fechaCL=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const ciudad=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
-const codigos=new Map([["san fernando","sanf"],["curico","cur"],["santiago","stgo"],["santiago de chile","stgo"],["rancagua","rgua"],["santa cruz","scrz"]]);
+const codigos=new Map([["san fernando","sanf"],["curico","cur"],["santiago","stgo"],["santiago de chile","stgo"],["rancagua","rgua"],["santa cruz","scrz"],["valdivia","valdivia"],["puerto montt","pmontt"]]);
 const origenes={sanfernando:"sanf",santiago:"stgo",curico:"cur",rancagua:"rgua",santacruz:"scrz"};
 
 export function comparar(payload,oficina,fecha,raw,turnos,now){
@@ -36,7 +36,7 @@ export function comparar(payload,oficina,fecha,raw,turnos,now){
   const d=codigos.get(ciudad(fin.stop.city?.name));
   if(!d||!estacion.destinos.includes(d)){
    c.fuera++;
-   const nombre=ciudad(fin.stop.city?.name).slice(0,35);
+   const nombre=ciudad(fin.stop.city?.name).slice(0,35)+" "+String(fin.stop.code).slice(0,12);
    otros.set(nombre,1+(otros.get(nombre)||0));
   }else{
    const k=d==="stgo"?fin.stop.code:d;

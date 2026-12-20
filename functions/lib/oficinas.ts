@@ -1,7 +1,7 @@
 export const OFICINAS = {
  sanfernando:{nombre:"San Fernando",destinos:{stgo:"Santiago",cur:"Curicó",scrz:"Santa Cruz"}},
- santiago:{nombre:"Santiago",destinos:{sanf:"San Fernando",cur:"Curicó",rgua:"Rancagua",scrz:"Santa Cruz"}},
- curico:{nombre:"Curicó",destinos:{stgo:"Santiago",sanf:"San Fernando",rgua:"Rancagua",scrz:"Santa Cruz"}},
+ santiago:{nombre:"Santiago · Terminal Sur",destinos:{sanf:"San Fernando",cur:"Curicó",rgua:"Rancagua",scrz:"Santa Cruz",stgo:"San Borja"}},
+ curico:{nombre:"Curicó",destinos:{stgo:"Santiago",sanf:"San Fernando",rgua:"Rancagua",scrz:"Santa Cruz",valdivia:"Valdivia",pmontt:"Puerto Montt"}},
  rancagua:{nombre:"Rancagua",destinos:{stgo:"Santiago",sanf:"San Fernando",cur:"Curicó",scrz:"Santa Cruz"}},
  santacruz:{nombre:"Santa Cruz",destinos:{stgo:"Santiago",sanf:"San Fernando",cur:"Curicó",rgua:"Rancagua"}}
 } as const;

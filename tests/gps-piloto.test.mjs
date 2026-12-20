@@ -218,3 +218,18 @@ test("Curicó · filtra las dos medianoches locales y conserva las salidas váli
  assert.equal(mal.omitidas,3);
  assert.equal(mal.otroDia,2);
 });
+
+test("Curicó conserva también las salidas hacia Valdivia y Puerto Montt",()=>{
+ const datos=normalizarEstacion({rides:[mk("v","curico","Valdivia","V"),mk("p","curico","Puerto Montt","P")]},"curico",now);
+ assert.deepEqual(datos.rows.map(x=>x.destino),["valdivia","pmontt"]);
+ assert.equal(datos.fueraDeRed,0);
+});
+test("Santiago reconoce la salida de Terminal Sur hacia San Borja sin importar salidas desde San Borja",()=>{
+ const ida=mk("ida","santiago","Santiago","SNTG");
+ ida.calls[0].stop.code="STSU";
+ const ajena=mk("otro","santiago","Curicó","CUR");
+ ajena.calls[0].stop.code="SNTG";
+ const datos=normalizarEstacion({rides:[ida,ajena]},"santiago",now);
+ assert.deepEqual(datos.rows.map(x=>[x.rideId,x.destino,x.terminal]),[["ida","stgo","san-borja"]]);
+ assert.equal(datos.omitidas,1);
+});
