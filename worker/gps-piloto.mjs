@@ -6,7 +6,6 @@
 
 import {ESTACIONES, leerPrograma} from "../shared/programa.mjs";
 export {ESTACIONES};
-import {verificar} from "./cotejo-temporal.mjs";
 const FMT=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const SEMANA=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",weekday:"long"});
 function chile(utc){
@@ -342,7 +341,6 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
   try{await env.REALTIME.get(env.REALTIME.idFromName(oficina)).fetch("https://interno/notificar",{method:"POST"})}
   catch{console.warn("Aviso WebSocket no disponible",oficina)}
  }
- try{await verificar(db,oficina,dato.fecha,now,lote,payload)}catch{console.warn("Cotejo no disponible",oficina)}
 }
 
 // Orden fijo. Deshabilitar una oficina no debe adelantar a las demás ni
