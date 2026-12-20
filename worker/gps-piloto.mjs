@@ -51,32 +51,35 @@ export function normalizarEstacion(payload,oficina,now){
  }
  const fecha=chile(now).fecha,rows=[];
  let fueraDeRed=0;
+ const descartes=new Set();
+ function descartar(motivo){descartes.add(motivo)}
  for(const ride of payload.rides){
-  if(typeof ride?.id!=="string"||!ride.id.trim()||ride.id.length>100||!Array.isArray(ride.calls)||ride.calls.length>300)continue;
+  if(typeof ride?.id!=="string"||!ride.id.trim()||ride.id.length>100||!Array.isArray(ride.calls)||ride.calls.length>300){descartar("carrera");continue}
   if(ride.calls.some(c=>!Number.isSafeInteger(c?.sequence)||!c.stop)||
-     new Set(ride.calls.map(c=>c.sequence)).size!==ride.calls.length)continue;
-  const match=ride.calls.filter(x=>x?.stop?.id===station.id);if(match.length!==1)continue;
+     new Set(ride.calls.map(c=>c.sequence)).size!==ride.calls.length){descartar("secuencia");continue}
+  const match=ride.calls.filter(x=>x?.stop?.id===station.id);if(match.length!==1){descartar("estacion");continue}
   const origin=match[0],at=chile(origin.departure?.scheduled);
-  if(!at||at.fecha!==fecha||!Number.isFinite(origin.sequence))continue;
+  if(!at||at.fecha!==fecha){descartar(!at?"hora":"fecha");continue}
   const later=ride.calls.filter(x=>Number.isFinite(x?.sequence)&&x.sequence>origin.sequence).sort((a,b)=>a.sequence-b.sequence);
-  const final=later.at(-1)?.stop;if(!final)continue;
+  const final=later.at(-1)?.stop;if(!final){descartar("sin_salida");continue}
   const destino=destinoCiudad(final.city?.name);
   // Un terminal también anuncia viajes a otras ciudades. Solo excluir
   // destinos finales explícitos, nunca paradas inválidas ni otra estación.
   if(!destino||!station.destinos.includes(destino)){
    if(typeof final.city?.name==="string"&&final.city.name.trim()&&typeof final.code==="string"&&final.code.trim())fueraDeRed++;
+   else descartar("destino");
    continue;
   }
   const terminal=destino!=="stgo"?"":final.code==="STSU"?"sur":final.code==="SNTG"?"san-borja":"";
-  if(terminal==="sur"&&final.id&&final.id!==ESTACIONES.santiago.id)continue;
+  if(terminal==="sur"&&final.id&&final.id!==ESTACIONES.santiago.id){descartar("terminal_incompatible");continue}
   // Sin terminal confirmado no se infiere que un servicio llegue a Terminal Sur.
-  if(destino==="stgo"&&!terminal)continue;
+  if(destino==="stgo"&&!terminal){descartar("terminal");continue}
   const tipo=destino==="stgo"?(later.some(x=>x.stop?.code==="RNC")?"indirecto":"directo"):"";
   rows.push({rideId:ride.id,destino,horaPlan:at.hora,tipo,terminal,
    llegada:desvio(origin.arrival,fecha,now),salida:desvio(origin.departure,fecha,now),gps:!!ride.location?.coordinates});
  }
  if(new Set(rows.map(x=>x.rideId)).size!==rows.length)throw Error("IDs repetidos del proveedor");
- return {fecha,actualizado:now,rows,fueraDeRed,omitidas:payload.rides.length-rows.length-fueraDeRed};
+ return {fecha,actualizado:now,rows,fueraDeRed,descartes:[...descartes],omitidas:payload.rides.length-rows.length-fueraDeRed};
 }
 // La identidad de una salida es la carrera del proveedor. Su hora puede
 // cambiar o coincidir con la de otro servicio del mismo destino.
@@ -216,6 +219,22 @@ async function huellaDiaria(programa){
  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
 }
 
+// Solo un código de diagnóstico por jornada sin programa. El marcador
+// nunca sustituye una confirmación pendiente, una publicación o datos de turnos.
+async function diagnostico(env,oficina,now,codigo){
+ if(!escrituraAutorizada(env,oficina))return;
+ const db={sanfernando:env.PILOT_DB,santiago:env.PILOT_SANTIAGO,curico:env.PILOT_CURICO,
+  rancagua:env.PILOT_RANCAGUA,santacruz:env.PILOT_SANTACRUZ}[oficina];
+ const fecha=chile(now).fecha;
+ const marca="revision:"+fecha+":"+codigo;
+ try{
+  await db.prepare(`UPDATE piloto SET lote=? WHERE id=1 AND oficina=? AND estacion=?
+   AND (lote IS NULL OR (lote LIKE 'revision:%' AND lote<>?)) AND validado<?
+   AND NOT EXISTS(SELECT 1 FROM programacion_oficial WHERE id=1 AND fecha=?)`)
+   .bind(marca,oficina,ESTACIONES[oficina].id,marca,now,fecha).run();
+ }catch{console.warn("GPS piloto: diagnóstico no disponible",oficina)}
+}
+
 async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  const station=ESTACIONES[oficina];
  const identity=await db.prepare("SELECT oficina,estacion,validado,lote FROM piloto WHERE id=1").first();
@@ -227,7 +246,8 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  const resumen={reconocidas:dato.rows.length,omitidas:dato.omitidas,fueraDeRed:dato.fueraDeRed,gruposSimultaneos:comunes.size,counts};
  // Descartar respuestas incompletas antes de leer la programación o los turnos.
  if(dato.omitidas||!dato.rows.length){
-  console.warn("GPS piloto: cobertura no comprobada",oficina,resumen);
+  console.warn("GPS piloto: cobertura no comprobada",oficina,resumen,dato.descartes);
+  await diagnostico(env,oficina,now,dato.descartes[0]||"vacio");
   return;
  }
  const {revision,datos:raw}=await db.prepare(`SELECT s.revision,p.datos FROM sync_estado s
@@ -254,6 +274,7 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  const motivo=motivoCobertura(dato.rows,base,prev);
  if(motivo){
   console.warn("GPS piloto: cobertura insuficiente",oficina,motivo,prev?"oficial":"respaldo");
+  await diagnostico(env,oficina,now,motivo);
   return;
  }
  const nuevo=generarPrograma(dato.rows,base,turnos,prev,now,minutos);
@@ -359,6 +380,10 @@ export default {
     console.warn("GPS piloto: pausa de proveedor",oficina,e.codigo);
     return;
    }
+   const incidencia=new Map([["Respuesta parcial del proveedor","parcial"],["IDs repetidos del proveedor","duplicado"],
+    ["Respuesta demasiado grande","tamano"],["HTTP incompleto","http"],["Respaldo ambiguo","respaldo"],
+    ["Documento no válido","documento"],["Respuesta del proveedor no válida","formato"]]);
+   if(e?.message!=="Binding incorrecto")await diagnostico(env,oficina,now,incidencia.get(e?.message)||"proceso");
    const causas=["Binding incorrecto","Respuesta parcial del proveedor","Respuesta del proveedor no válida",
     "HTTP incompleto","Respuesta demasiado grande","Cobertura no comprobada","Documento no válido",
     "Cobertura oficial insuficiente","Cambio de destino","Respaldo ambiguo","Horario reasignado ambiguamente",

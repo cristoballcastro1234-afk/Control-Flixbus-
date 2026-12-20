@@ -28,12 +28,18 @@ export const onRequestGet: PagesFunction<PilotoEnv> = async ({env,request,waitUn
     return ahora-fila.validado<720000?"reciente":"anterior";
    const marca=fila.lote?.match(/^pendiente(10)?:(\d+):[a-f0-9]{64}$/);
    if(marca&&ahora-Number(marca[2])<=(marca[1]?12:7)*60000)return "confirmando";
+   const [tipo,dia,motivo]=String(fila.lote||"").split(":");
+   if(tipo==="revision"&&dia===fecha&&["carrera","secuencia","estacion","hora","fecha","sin_salida","destino",
+     "terminal_incompatible","terminal","vacio","parcial","duplicado","tamano","http","respaldo","documento",
+     "formato","proceso","sin_salidas","exceso_salidas","identidad_ambigua","destino_ausente","caida_total",
+     "caida_por_destino","extremos_del_dia"].includes(motivo))return "revision_"+motivo;
    return "esperando";
   }catch{return "error"}
  }));
  const n=(v:string)=>estados.filter(e=>e===v).length;
  const ok=!n("error")&&!!env.REALTIME&&!!env.SESSION_SECRET;
- const res=Response.json({ok,bases:estados.length-n("error"),realtimeVinculado:!!env.REALTIME,
+ const incidencias=estados.filter(e=>e.startsWith("revision_"));
+ const res=Response.json({ok,...(incidencias.length?{incidencias}:{}),bases:estados.length-n("error"),realtimeVinculado:!!env.REALTIME,
   horariosHoy:n("reciente")+n("anterior"),recientes:n("reciente"),confirmando:n("confirmando")},
   {status:ok?200:503,headers:{"Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff"}});
  if(ok)waitUntil(cache.put(key,res.clone()).catch(()=>{}));

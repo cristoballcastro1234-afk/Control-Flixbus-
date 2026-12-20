@@ -630,3 +630,23 @@ test("El tablero respeta la espera de diez minutos y oculta una confirmación ve
   assert.equal((await api(path,admin)).gpsPendienteHasta,null);
  }finally{await db.prepare("UPDATE piloto SET lote=NULL").run()}
 });
+
+test("Diagnóstico previo a primera carga sin sobrescribir confirmaciones ni exponer datos de servicio",async t=>{
+ const db=dbs.curico;
+ await db.batch([db.prepare("DELETE FROM programacion_oficial"),db.prepare("UPDATE piloto SET validado=0,lote=NULL")]);
+ const env={PILOT_DB:dbs.sanfernando,PILOT_CURICO:db,PILOT_GPS_ENABLED:"true",GPS_API_KEY:"test-only",
+  PILOT_GPS_OFICINAS:"curico",PILOT_AUTO_HORARIOS:"true",PILOT_AUTO_OFICINAS:"curico"};
+ const reloj=now-120000;
+ t.mock.method(Date,"now",()=>reloj);
+ const ride=mk("a","curico","Santiago","UNKNOWN");
+ t.mock.method(globalThis,"fetch",async()=>Response.json({rides:[ride]}));
+ const ejecutar=()=>gps.scheduled({cron:"* * * * *",scheduledTime:reloj},env);
+ const leer=()=>db.prepare("SELECT lote FROM piloto").first("lote");
+ await ejecutar();
+ assert.equal(await leer(),"revision:20-11-2026:terminal");
+ const pendiente="pendiente:"+reloj+":"+"a".repeat(64);
+ await db.prepare("UPDATE piloto SET lote=?").bind(pendiente).run();
+ await ejecutar();
+ assert.equal(await leer(),pendiente);
+ assert.equal(await db.prepare("SELECT count(*) n FROM programacion_oficial").first("n"),0);
+});
