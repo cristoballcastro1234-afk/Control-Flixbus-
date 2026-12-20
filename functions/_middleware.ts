@@ -10,6 +10,13 @@ const operativas=new Set(["/api/turnos","/api/horarios","/api/gps","/api/realtim
 export const onRequest: PagesFunction<PilotoEnv, string, Datos> = async (context) => {
  const {request,env,data}=context;
  const url=new URL(request.url), ruta=url.pathname;
+ // El repositorio también genera vistas previas en otros proyectos.
+ // Rechazarlas antes de usar credenciales, recursos estáticos, D1 o WebSockets.
+ const host=url.hostname.toLowerCase().replace(/\.$/,"");
+ const piloto="control-flixbus-piloto.pages.dev";
+ if(host!==piloto&&!host.endsWith("."+piloto)&&
+    !["localhost","127.0.0.1","[::1]","piloto.test"].includes(host))
+  return new Response(null,{status:404,headers:{"Cache-Control":"no-store"}});
  data.sesion=null;
  if(publicas.has(ruta))return context.next();
  const central=env.PILOT_DB;

@@ -61,6 +61,23 @@ before(async()=>{
 });
 after(async()=>{await mf?.dispose()});
 
+test("Pages limita la aplicación al piloto e impide sesiones incluso en vistas previas de otros proyectos",async()=>{
+ // dispatchFetch ejecuta el Worker local, sin acceder a los hosts indicados.
+ for(const host of ["control-flixbus.pages.dev","v3-multioficina-piloto.control-flixbus.pages.dev","otrocontrol-flixbus-piloto.pages.dev","control-flixbus-piloto.pages.dev.ejemplo.test"]){
+  for(const ruta of ["/login","/api/auth?accion=estado","/api/turnos","/api/realtime"]){
+   const resp=await mf.dispatchFetch("https://"+host+ruta,{headers:{Cookie:admin}});
+   assert.equal(resp.status,404);
+   assert.equal(resp.headers.get("set-cookie"),null);
+   assert.equal(await resp.text(),"");
+  }
+ }
+ for(const host of ["control-flixbus-piloto.pages.dev","prueba.control-flixbus-piloto.pages.dev"]){
+  const resp=await mf.dispatchFetch("https://"+host+"/api/auth?accion=estado");
+  assert.equal(resp.status,200);
+  assert.equal((await resp.json()).configurado,true);
+ }
+});
+
 test("Pages compilado y cinco D1 aisladas, incluso ante una identidad intercambiada",async()=>{
  for(const office of Object.keys(nombres)){
   const t=await api("turnos?oficina="+office,admin);
