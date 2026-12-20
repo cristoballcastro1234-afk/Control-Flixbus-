@@ -18,7 +18,7 @@ export const onRequest: PagesFunction<PilotoEnv, string, Datos> = async (context
     !["localhost","127.0.0.1","[::1]","piloto.test"].includes(host))
   return new Response(null,{status:404,headers:{"Cache-Control":"no-store"}});
  data.sesion=null;
- if(publicas.has(ruta))return context.next();
+ if(publicas.has(ruta)||(ruta==="/api/salud"&&request.method==="GET"))return context.next();
  const central=env.PILOT_DB;
  if(!central||!env.SESSION_SECRET||!await identidadValida(central,"sanfernando"))
   return json({error:"Base central del piloto sin verificar"},503);

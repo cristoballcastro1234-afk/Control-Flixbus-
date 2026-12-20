@@ -78,6 +78,20 @@ test("Pages limita la aplicación al piloto e impide sesiones incluso en vistas 
  }
 });
 
+test("Salud del piloto comprueba los enlaces sin exponer horarios, sesiones ni oficinas",async()=>{
+ const r=await mf.dispatchFetch("https://control-flixbus-piloto.pages.dev/api/salud");
+ assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{ok:true,bases:5,realtimeVinculado:true,horariosHoy:0,recientes:0,confirmando:0});
+ const otra=await mf.dispatchFetch("https://otro.pages.dev/api/salud");
+ assert.equal(otra.status,404);
+ const db=dbs.curico;
+ await db.prepare("UPDATE piloto SET oficina='santiago'").run();
+ try{
+  const fallo=await mf.dispatchFetch("https://piloto.test/api/salud");
+  assert.equal(fallo.status,503);assert.equal((await fallo.json()).bases,4);
+ }finally{await db.prepare("UPDATE piloto SET oficina='curico'").run()}
+});
+
 test("Pages compilado y cinco D1 aisladas, incluso ante una identidad intercambiada",async()=>{
  for(const office of Object.keys(nombres)){
   const t=await api("turnos?oficina="+office,admin);
@@ -342,8 +356,8 @@ test("Configuración de Workers, cinco identificadores D1 únicos y cron escalon
  assert.match(gps,/^keep_vars = true$/m);
  assert.doesNotMatch(gps,/^PILOT_GPS_ENABLED\s*=/m);
  assert.ok(gps.includes('PILOT_GPS_OFICINAS = "'+Object.keys(nombres).join(",")+'"'));
- assert.ok(gps.includes('PILOT_AUTO_HORARIOS = "false"'));
- assert.ok(gps.includes('PILOT_AUTO_OFICINAS = ""'));
+ assert.ok(gps.includes('PILOT_AUTO_HORARIOS = "true"'));
+ assert.ok(gps.includes('PILOT_AUTO_OFICINAS = "'+Object.keys(nombres).join(",")+'"'));
  assert.ok(gps.includes('PILOT_GPS_MINUTOS = "5"'));
  assert.ok(gps.includes('crons = ["* * * * *"]'));
  assert.ok(gps.includes('script_name = "flixbus-realtime-piloto"'));

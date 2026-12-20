@@ -5,14 +5,14 @@ compatibility_date = "2026-04-07"
 workers_dev = false
 preview_urls = false
 # Conservar el secreto cifrado y el permiso de lectura PILOT_GPS_ENABLED del panel.
-# Sin permiso explícito no se hacen consultas. La escritura queda cerrada.
+# Sin permiso explícito no se hacen consultas. Solo se publican horarios validados en las oficinas indicadas.
 keep_vars = true
 
 [vars]
 PILOT_GPS_MINUTOS = "5"
-PILOT_AUTO_HORARIOS = "false"
+PILOT_AUTO_HORARIOS = "true"
 PILOT_GPS_OFICINAS = "sanfernando,santiago,curico,rancagua,santacruz"
-PILOT_AUTO_OFICINAS = ""
+PILOT_AUTO_OFICINAS = "sanfernando,santiago,curico,rancagua,santacruz"
 
 [triggers]
 # Una estación por minuto, cada estación una vez por ciclo de cinco minutos.

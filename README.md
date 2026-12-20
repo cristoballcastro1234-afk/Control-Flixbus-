@@ -1,6 +1,6 @@
 # Control FlixBus 3.0 · piloto multioficina
 
-Usar la [guía del piloto](pilot/README.md) y la [revisión de cuotas](pilot/CUOTAS.md). Preparar la identidad de las cinco D1 antes de publicar. El Worker conserva el permiso de lectura del panel. La publicación automática queda bloqueada hasta contrastar cada estación. No hace falta cargar horarios iniciales a mano.
+Usar la [guía del piloto](pilot/README.md) y la [revisión de cuotas](pilot/CUOTAS.md). Preparar la identidad de las cinco D1 antes de publicar. El Worker conserva el permiso de lectura del panel. El piloto publica automáticamente una vez superadas las verificaciones de estación y cobertura. No hace falta cargar horarios iniciales a mano.
 
 <details>
 <summary>Archivo histórico de la versión 2 · instrucciones obsoletas para esta rama</summary>

@@ -192,3 +192,14 @@ test("Una baja exige dos ciclos válidos del mismo modo, sin confundir una consu
  assert.equal(prueba(5,5),4);
  assert.equal(prueba(10,5),4);
 });
+
+test("Una ruta ajena al catálogo no se confunde con una salida inválida ni con una estación cruzada",()=>{
+ const bien=mk("a","santiago","Santa Cruz","SCRZ");
+ const ajena=mk("b","santiago","Talca","TAL");
+ const cruzada=mk("c","curico","Santiago","STSU");
+ const incompleta=mk("d","santiago","","");
+ const dato=normalizarEstacion({rides:[bien,ajena,cruzada,incompleta]},"santiago",now);
+ assert.equal(dato.fueraDeRed,1);
+ assert.equal(dato.omitidas,2);
+ assert.deepEqual(dato.rows.map(r=>r.rideId),["a"]);
+});
