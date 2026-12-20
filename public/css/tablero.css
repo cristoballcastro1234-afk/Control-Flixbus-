@@ -346,3 +346,8 @@ dialog{border:1px solid #d4dfd3;border-radius:16px;padding:22px;width:min(94vw,4
 #cambiarOrigen[hidden],#etiquetaOficina[hidden]{display:none!important}
 #cambiarOrigen{margin-left:auto;min-height:30px;font-size:13px;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:800px){#cambiarOrigen{margin-left:0;justify-self:start}}
+
+.paso-curico{grid-column:1/-1;grid-row:auto;padding:6px 9px;border-left:3px solid #438051;border-radius:5px;background:#e1f1e2;color:#235330;font-size:13px;font-weight:650;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.paso-curico.con-atraso{background:#fff1d8;border-color:#c77709;color:#784300}
+.paso-curico[hidden]{display:none!important}
+@media print{.paso-curico{font-size:10px;padding:2px 5px}}
