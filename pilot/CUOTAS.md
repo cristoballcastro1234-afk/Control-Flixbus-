@@ -1,6 +1,6 @@
 # Presupuesto de Cloudflare Free para el piloto
 
-El repositorio permite estimar el consumo. Para confirmarlo hacen falta las métricas de toda la cuenta, la distribución de usuarios y la cantidad real de ediciones. No se ha accedido al panel ni se ha verificado el plan contratado.
+El repositorio permite estimar el consumo. Para confirmarlo hacen falta las métricas de toda la cuenta, la distribución de usuarios y la cantidad real de ediciones. La captura del panel muestra 7 de 10 bases, incluidas las cinco del piloto. El cambio reutiliza estas bases. Una captura puntual no permite estimar el uso máximo del día ni confirmar capacidad para 22 usuarios.
 
 | Recurso | Límite Free documentado | Efecto en el piloto |
 |---|---|---|
@@ -24,7 +24,7 @@ Ventana de 05:30 a 21:40 en Chile continental, 970 minutos. Las cifras son aprox
 | Pings de aplicación cada 30 s, antes de la relación 20 a 1 | 11.640 | 42.680 |
 | GET por 195 cambios GPS si cada uno genera un aviso por oficina y usuario | 1.170 | 4.290 |
 
-El cron de cinco minutos se invoca 288 veces al día. Solo con autorización y activación, la ventana admite 195 consultas por estación, hasta **975 consultas al proveedor** para las cinco estaciones. Esta cuota externa se debe verificar con FlixBus. Un ciclo con cinco oficinas usa hasta cinco solicitudes externas, una lectura central y hasta tres llamadas D1 por oficina, más hasta cinco avisos a Durable Objects. El piloto no hace una consulta al proveedor por usuario.
+El cron de cinco minutos se invoca 288 veces al día. Solo con autorización y activación, la ventana admite 195 consultas por estación, hasta **975 consultas al proveedor** para las cinco estaciones. Esta cuota externa se debe verificar con FlixBus. Un ciclo con cinco oficinas usa hasta cinco solicitudes externas, hasta dos lecturas centrales de control y hasta tres llamadas D1 por oficina, más hasta cinco avisos a Durable Objects. La confirmación inicial utiliza el siguiente ciclo normal. No agrega consultas al proveedor ni se multiplica por usuario. En las cinco bases vacías, una primera lectura coincidente seguida de la segunda agrega cinco marcas pendientes en total.
 
 Con 22 pestañas conectadas, 10.670 + 2.156 + 2.156 + 4.290 + 288 + 2 suman **19.562** solicitudes de referencia, incluyendo cron y limpieza como margen. Añadir los GET iniciales, navegación, login, recursos, actividad, reconexiones, cambios manuales y carga del resto de la cuenta. Por ejemplo, 1.000 guardados separados con 22 usuarios en la misma oficina podrían añadir hasta 24.000 solicitudes en condiciones normales, contando cada POST, actualización propia y hasta 22 GET por aviso. El cálculo no es un techo ante errores.
 

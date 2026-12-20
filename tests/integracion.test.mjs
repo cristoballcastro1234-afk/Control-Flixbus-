@@ -321,8 +321,11 @@ test("Configuración de Workers, cinco identificadores D1 únicos y cron de cinc
   assert.match(s,/^workers_dev = false$/m);
   assert.doesNotMatch(s,/GPS_API_KEY/);
  }
- for(const flag of ["PILOT_GPS_ENABLED","PILOT_AUTO_HORARIOS"])assert.ok(gps.includes(flag+' = "false"'));
- for(const lista of ["PILOT_GPS_OFICINAS","PILOT_AUTO_OFICINAS"])assert.ok(gps.includes(lista+' = ""'));
+ assert.match(gps,/^keep_vars = true$/m);
+ assert.doesNotMatch(gps,/^PILOT_GPS_ENABLED\s*=/m);
+ assert.ok(gps.includes('PILOT_GPS_OFICINAS = "'+Object.keys(nombres).join(",")+'"'));
+ assert.ok(gps.includes('PILOT_AUTO_HORARIOS = "false"'));
+ assert.ok(gps.includes('PILOT_AUTO_OFICINAS = ""'));
  assert.ok(gps.includes('crons = ["*/5 * * * *"]'));
  assert.ok(gps.includes('script_name = "flixbus-realtime-piloto"'));
 });
@@ -353,3 +356,115 @@ for(const office of ["santiago","curico","rancagua","santacruz"]){
   await api("turnos?oficina=sanfernando",cookie,null,403);
  });
 }
+
+test("El indicador de segunda lectura caduca y nunca expone la huella al tablero",async()=>{
+ const db=dbs.rancagua,path="turnos?oficina=rancagua";
+ const guardar=ts=>db.prepare("UPDATE piloto SET lote=?").bind("pendiente:"+ts+":"+"a".repeat(64)).run();
+ const t=Date.now()-1000;
+ await guardar(t);
+ try{
+  const full=await api(path,admin);
+  const consultar=()=>api(path+"&fecha="+full.fecha+"&revision="+full.revision,admin);
+  const parcial=await consultar();
+  assert.equal(parcial.sinCambios,true);
+  for(const datos of [full,parcial]){
+   assert.equal(datos.gpsPendiente,t);
+   assert.ok(!JSON.stringify(datos).includes("a".repeat(64)));
+  }
+  assert.equal((await api("turnos?oficina=santiago",admin)).gpsPendiente,null);
+  await guardar(t-420000);
+  assert.equal((await consultar()).gpsPendiente,null);
+ }finally{await db.prepare("UPDATE piloto SET lote=NULL").run()}
+});
+
+test("Una pausa vigente en el Worker anterior se respeta al migrar",async t=>{
+ const db=dbs.sanfernando;
+ const env={PILOT_DB:db,PILOT_GPS_ENABLED:"true",GPS_API_KEY:"test-only",PILOT_GPS_OFICINAS:"sanfernando"};
+ let llamadas=0;
+ t.mock.method(Date,"now",()=>now);
+ t.mock.method(globalThis,"fetch",async()=>{llamadas++;return Response.json({rides:[]})});
+ await db.prepare("CREATE TABLE gps_control (id INTEGER PRIMARY KEY, pausado_hasta INTEGER)").run();
+ await db.prepare("INSERT INTO gps_control VALUES (1,?)").bind(now+3600000).run();
+ await gps.scheduled({},env);
+ assert.equal(llamadas,0);
+ await db.prepare("UPDATE gps_control SET pausado_hasta=?").bind(now-1).run();
+ await gps.scheduled({},env);
+ assert.equal(llamadas,1);
+});
+
+// Reutiliza las muestras unitarias del piloto. Se ejercita el cron completo
+// contra cinco D1 locales sin hacer peticiones al proveedor.
+test("Primera carga automática sin horarios manuales en las cinco estaciones",async t=>{
+ const casos=[
+  ["sanfernando","Curicó","CUR","cur"],
+  ["santiago","Santa Cruz","SCRZ","scrz"],
+  ["curico","San Fernando","SFN","sanf"],
+  ["rancagua","Santiago","STSU","stgo"],
+  ["santacruz","Rancagua","RNC","rgua"]
+ ];
+ const env={PILOT_GPS_ENABLED:"true",GPS_API_KEY:"test-only",
+  PILOT_GPS_OFICINAS:Object.keys(nombres).join(","),PILOT_AUTO_OFICINAS:Object.keys(nombres).join(",")};
+ const mensajes=[],destinos=new Map(),oficinas=new Map();
+ env.REALTIME={idFromName:o=>o,get:o=>({fetch:async()=>mensajes.push(o)})};
+ for(const [o,ciudad,codigo,destino] of casos){
+  const db=env[nombres[o]]=dbs[o];
+  await db.batch([db.prepare("DELETE FROM horarios"),db.prepare("DELETE FROM programacion_oficial"),
+   db.prepare("UPDATE piloto SET validado=0,lote=NULL,pausado_hasta=0")]);
+  destinos.set(o,destino);
+  oficinas.set(ESTACIONES[o].id,{o,ciudad,codigo});
+ }
+ let reloj=now,modo="inicial",peticiones=0;
+ t.mock.method(Date,"now",()=>reloj);
+ t.mock.method(globalThis,"fetch",async url=>{
+  const {o,ciudad,codigo}=oficinas.get(url.pathname.split("/").at(-2));
+  peticiones++;
+  const hora=modo==="cambio"?"2026-11-20T11:45:00Z":undefined;
+  const ride=mk("r1",o,ciudad,codigo,hora);
+  if(modo==="sinETA")delete ride.calls[0].departure.deviation;
+  if(modo==="incompleto")return Response.json({rides:[ride],pagination:{total:2}});
+  return Response.json({rides:[ride]});
+ });
+ const tick=async()=>gps.scheduled({scheduledTime:reloj},env);
+ const leer=async o=>JSON.parse(await dbs[o].prepare("SELECT datos FROM programacion_oficial").first("datos")||"null");
+ await tick();
+ assert.equal(peticiones,5);
+ for(const [o] of casos)assert.equal(await dbs[o].prepare("SELECT lote FROM piloto").first("lote"),null);
+ env.PILOT_AUTO_HORARIOS="true";
+ await tick();
+ await tick();
+ for(const [o] of casos){
+  assert.equal(await leer(o),null);
+  assert.match(await dbs[o].prepare("SELECT lote FROM piloto").first("lote"),/^pendiente:\d+:[a-f0-9]{64}$/);
+ }
+ reloj+=300000;modo="incompleto";await tick();
+ reloj+=300000;modo="inicial";await tick();
+ assert.deepEqual(mensajes,[]);
+ for(const [o] of casos)assert.equal(await leer(o),null);
+ reloj+=300000;modo="cambio";await tick();
+ assert.deepEqual(mensajes,[]);
+ reloj+=300000;await tick();
+ assert.deepEqual(mensajes,Object.keys(nombres));
+ for(const [o] of casos){
+  const p=await leer(o);
+  assert.equal(p.estacion,ESTACIONES[o].id);
+  assert.equal(p.visibles.length,1);
+  const [r]=p.visibles;
+  assert.equal(r.destino,destinos.get(o));
+  assert.equal(r.horaPlan,"08:45");
+  await dbs[o].prepare("INSERT INTO turnos(fecha,destino,slot_index,hora_plan,bus_num,observacion,updated_at) VALUES(?,?,?,?,?,?,?)")
+   .bind(p.fecha,r.destino,r.slotIndex,r.horaPlan,"22",o,new Date(reloj).toISOString()).run();
+ }
+ reloj+=300000;modo="sinETA";await tick();
+ for(const [o] of casos){
+  const p=await leer(o),[r]=p.visibles;
+  assert.equal(r.horaPlan,"08:30");
+  const guardado=await dbs[o].prepare("SELECT bus_num,observacion FROM turnos WHERE fecha=? AND destino=? AND slot_index=?")
+   .bind(p.fecha,r.destino,r.slotIndex).first();
+  assert.equal(guardado.bus_num,"22");
+  assert.equal(guardado.observacion,o);
+  assert.equal(await dbs[o].prepare("SELECT count(*) AS n FROM horarios").first("n"),0);
+ }
+ reloj+=300000;modo="incompleto";await tick();
+ assert.equal(mensajes.length,10);
+ for(const [o] of casos)assert.equal((await leer(o)).visibles[0].horaPlan,"08:30");
+});

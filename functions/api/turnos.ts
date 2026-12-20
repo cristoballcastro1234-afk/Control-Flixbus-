@@ -10,8 +10,14 @@ type Contexto = {sesion:Sesion|null;office:Oficina;officeDb:D1Database};
 type Turno = {destino:string;slotIndex:number;horaPlan:string;busNum:string;horaLlegada:string;horaReal:string;cancelado:number|boolean;eliminado:number|boolean;tipo:string|null;terminal:string|null;motivo:string;observacion:string;updatedAt:string;updatedBy:string};
 type Horario = {destino:string;slotIndex:number;horaPlan:string;tipo:string;terminal:string};
 type ProgramaOficial={visibles:(Horario & Parameters<typeof telemetria>[0][number])[];reservas:Horario[];actualizado:number};
-const estadoSQL="SELECT revision,limpieza,validado FROM sync_estado JOIN piloto USING(id) WHERE id=1";
-type Estado={revision:number;limpieza:string;validado:number};
+const estadoSQL="SELECT revision,limpieza,validado,lote FROM sync_estado JOIN piloto USING(id) WHERE id=1";
+type Estado={revision:number;limpieza:string;validado:number;lote:string|null};
+function confirmacion(estado:Estado){
+ const marca=estado.lote?.match(/^pendiente:(\d+):[a-f0-9]{64}$/);
+ if(!marca)return null;
+ const instante=Number(marca[1]),edad=Date.now()-instante;
+ return edad>=0&&edad<=420000?instante:null;
+}
 const campos = {busNum:"bus_num",horaLlegada:"hora_llegada",horaReal:"hora_real",cancelado:"cancelado",eliminado:"eliminado",motivo:"motivo",observacion:"observacion"} as const;
 type Campo = keyof typeof campos;
 const seleccionar = "SELECT destino,slot_index AS slotIndex,hora_plan AS horaPlan,bus_num AS busNum,hora_llegada AS horaLlegada,hora_real AS horaReal,cancelado,eliminado,tipo,terminal,motivo,observacion,updated_at AS updatedAt,updated_by AS updatedBy FROM turnos";
@@ -36,7 +42,7 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
  }
  const meta={...dia,now:Date.now(),usuario:data.sesion.usuario,rol:data.sesion.rol,gpsHabilitado:true,realtime:!!env.REALTIME,estaciones:estacionesOficina(data.office),oficina:data.office,oficinaNombre:OFICINAS[data.office].nombre,destinos:OFICINAS[data.office].destinos,oficinas:Object.entries(OFICINAS).filter(([id])=>data.sesion!.rol==="admin"||id===data.office).map(([id,o])=>({id,nombre:o.nombre}))};
  if(estado.limpieza===dia.fecha && params.get("fecha")===dia.fecha && params.get("revision")===String(estado.revision)){
-  return json({...meta,revision:estado.revision,gpsValidado:estado.validado,sinCambios:true});
+  return json({...meta,revision:estado.revision,gpsValidado:estado.validado,gpsPendiente:confirmacion(estado),sinCambios:true});
  }
  // La revisión y las filas se leen en una misma transacción D1, para no
  // marcar como recibido un cambio que no está incluido en la respuesta.
@@ -86,7 +92,7 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
   const anterior=oficial?.reservas.find(x=>x.destino===r.destino&&x.slotIndex===r.slotIndex);
   rows.push({...vista(r,anterior||h||undefined),manual:true});
  }
- return json({...meta,now:Date.now(),revision,gpsValidado,gpsRows:oficial?telemetria(oficial.visibles):[],programacionOficial:!!oficial,programados:hs.length,rows});
+ return json({...meta,now:Date.now(),revision,gpsValidado,gpsPendiente:confirmacion(rev.results[0] as Estado),gpsRows:oficial?telemetria(oficial.visibles):[],programacionOficial:!!oficial,programados:hs.length,rows});
 };
 function validar(k:Campo,v:unknown) {
  if(k==="cancelado"||k==="eliminado")return typeof v==="boolean";

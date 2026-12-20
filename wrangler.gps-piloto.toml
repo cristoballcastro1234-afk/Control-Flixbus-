@@ -4,13 +4,13 @@ main = "worker/gps-piloto.mjs"
 compatibility_date = "2026-04-07"
 workers_dev = false
 preview_urls = false
-# Conservar otras variables del panel. Cada despliegue vuelve a cerrar el GPS.
+# Conservar el secreto cifrado y el permiso de lectura PILOT_GPS_ENABLED del panel.
+# Sin permiso explícito no se hacen consultas. La escritura queda cerrada.
 keep_vars = true
 
 [vars]
-PILOT_GPS_ENABLED = "false"
 PILOT_AUTO_HORARIOS = "false"
-PILOT_GPS_OFICINAS = ""
+PILOT_GPS_OFICINAS = "sanfernando,santiago,curico,rancagua,santacruz"
 PILOT_AUTO_OFICINAS = ""
 
 [triggers]

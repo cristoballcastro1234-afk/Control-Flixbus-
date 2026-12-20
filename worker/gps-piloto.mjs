@@ -45,7 +45,8 @@ export function normalizarEstacion(payload,oficina,now){
  if(!Array.isArray(payload?.rides)||payload.rides.length>1000)throw Error("Respuesta del proveedor no válida");
  for(const meta of [payload,payload.meta,payload.pagination,payload.links]){
   if(meta&&(meta.next||meta.next_page||meta.nextPage||meta.next_cursor||meta.has_more||meta.hasMore||
-    meta.partial||meta.truncated||meta.complete===false||meta.total>payload.rides.length))
+    meta.partial||meta.truncated||meta.complete===false||meta.total_pages>1||meta.totalPages>1||
+    [meta.total,meta.total_count,meta.totalCount].some(n=>n!=null&&Number(n)!==payload.rides.length)))
    throw Error("Respuesta parcial del proveedor");
  }
  const fecha=chile(now).fecha,rows=[];
@@ -73,7 +74,7 @@ export function normalizarEstacion(payload,oficina,now){
 }
 export function coberturaSegura(nuevos,base,anterior){
  if(!nuevos.length||nuevos.length>600)return false;
- // El tablero identifica la telemetría por destino y hora: no admitir coincidencias ambiguas.
+ // Mantener inequívoca la asociación inicial con los respaldos.
  if(new Set(nuevos.map(r=>r.rideId)).size!==nuevos.length||new Set(nuevos.map(r=>r.destino+":"+r.horaPlan)).size!==nuevos.length)return false;
  const old=anterior?.visibles?.length?anterior.visibles:base;
  if(!Array.isArray(old)||!old.length)return true; // primera programación en una oficina nueva
@@ -149,6 +150,7 @@ async function consultar(env,id,from,to){
  const res=await fetch(url,{headers:{Accept:"application/json"},redirect:"manual",signal:AbortSignal.timeout(8000)});
  if([401,403,429].includes(res.status)){
   const e=Error("Acceso o cuota");
+  e.codigo=res.status;
   const retry=res.headers.get("retry-after");
   const until=retry&&/^\d+$/.test(retry)?Date.now()+Number(retry)*1000:Date.parse(retry);
   e.pausa=Math.max(Date.now()+(res.status===429?3600000:21600000),
@@ -176,9 +178,19 @@ export function escrituraAutorizada(env,oficina){
  return env.PILOT_AUTO_HORARIOS==="true"&&incluye(env.PILOT_AUTO_OFICINAS,oficina);
 }
 
+// El lote pendiente solo contiene una huella de la programación del día.
+// Cambiar una estimación o el orden de la respuesta no reinicia la comprobación.
+async function huellaDiaria(programa){
+ const salidas=programa.visibles.map(({rideId,destino,horaPlan,tipo,terminal})=>
+  [rideId,destino,horaPlan,tipo,terminal]);
+ const contenido=JSON.stringify([programa.estacion,programa.fecha,salidas]);
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(contenido));
+ return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
+}
+
 async function sincronizarOficina(env,oficina,db,now,from,to){
  const station=ESTACIONES[oficina];
- const identity=await db.prepare("SELECT oficina,estacion,validado FROM piloto WHERE id=1").first();
+ const identity=await db.prepare("SELECT oficina,estacion,validado,lote FROM piloto WHERE id=1").first();
  if(identity?.oficina!==oficina||identity.estacion!==station.id)throw Error("Binding incorrecto");
  if(identity.validado>=now)return;
  const dato=normalizarEstacion(await consultar(env,station.id,from,to),oficina,now);
@@ -192,20 +204,41 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
  const counts=Object.fromEntries(station.destinos.map(d=>[d,dato.rows.filter(r=>r.destino===d).length]));
  console.log("GPS piloto",oficina,{reconocidas:dato.rows.length,omitidas:dato.omitidas,respaldo:b.results.length,counts});
  // Sin contrato confirmado no deducir bajas a partir de servicios no interpretados.
- if(dato.omitidas||!b.results.length||!coberturaSegura(dato.rows,b.results,null))
+ if(dato.omitidas||!coberturaSegura(dato.rows,[],null))
   throw Error("Cobertura no comprobada");
  const raw=p.results[0]?.datos;
  const prev=leerPrograma(raw,oficina,dato.fecha);
  if(p.results.length&&(!prev||prev.actualizado>identity.validado))throw Error("Documento no válido");
- // En la primera lectura no hay IDs del día para confirmar una baja.
- if(!prev&&station.destinos.some(d=>counts[d]<b.results.filter(r=>r.destino===d).length))
-  throw Error("Primera lectura incompleta");
+ // Una vez publicado el día, contrastar con la última lectura oficial.
+ // Un horario de contingencia antiguo no debe gobernar los cambios del GPS.
  if(prev)prev.validado=identity.validado;
  const nuevo=generarPrograma(dato.rows,b.results,t.results,prev,now);
  nuevo.estacion=station.id;
  nuevo.fecha=dato.fecha;
- if(!escrituraAutorizada(env,oficina)){console.log("Validado sin publicar",oficina);return}
+ if(!escrituraAutorizada(env,oficina)){
+  console.log("GPS piloto: validado sin publicar",oficina,{fecha:dato.fecha,primera:nuevo.visibles[0].horaPlan,
+   ultima:nuevo.visibles.at(-1).horaPlan});
+  return;
+ }
  if(chile(Date.now()).fecha!==dato.fecha)return;
+
+ // La primera carga sin referencia local, o con menos salidas por destino,
+ // requiere dos ciclos distintos y concordantes de una estación verificada.
+ const confirmar=!prev&&(!b.results.length||
+   station.destinos.some(d=>counts[d]<b.results.filter(r=>r.destino===d).length));
+ if(confirmar){
+  const huella=await huellaDiaria(nuevo);
+  const [estado,instante,anterior]=String(identity.lote||"").split(":");
+  const demora=now-Number(instante);
+  if(estado==="pendiente"&&demora<240000)return;
+  if(estado!=="pendiente"||demora>420000||anterior!==huella||!Number.isFinite(demora)){
+   const pendiente=await db.prepare(`UPDATE piloto SET lote=? WHERE id=1 AND oficina=? AND estacion=?
+    AND validado=? AND lote IS ? AND (SELECT revision FROM sync_estado WHERE id=1)=?`)
+    .bind("pendiente:"+now+":"+huella,oficina,station.id,identity.validado,identity.lote,v.results[0].revision).run();
+   if(pendiente.meta.changes)console.log("GPS piloto: esperando segunda lectura",oficina);
+   return;
+  }
+ }
 
  // La marca de frescura avanza sin invalidar el tablero en cada ciclo.
  // D1 ejecuta ambas sentencias en una transacción. Solo el lote ganador
@@ -214,8 +247,8 @@ async function sincronizarOficina(env,oficina,db,now,from,to){
  const datos=JSON.stringify({...nuevo,actualizado:prev?.actualizado??now});
  const cambios=datos!==raw;
  const statements=[db.prepare(`UPDATE piloto SET validado=?,lote=? WHERE id=1 AND oficina=?
-   AND estacion=? AND validado=? AND (SELECT revision FROM sync_estado WHERE id=1)=?`)
-  .bind(now,lote,oficina,station.id,identity.validado,v.results[0].revision)];
+   AND estacion=? AND validado=? AND lote IS ? AND (SELECT revision FROM sync_estado WHERE id=1)=?`)
+  .bind(now,lote,oficina,station.id,identity.validado,identity.lote,v.results[0].revision)];
  if(cambios)statements.push(db.prepare(`INSERT INTO programacion_oficial(id,fecha,datos)
    SELECT 1,?,? FROM piloto WHERE id=1 AND lote=?
    ON CONFLICT(id) DO UPDATE SET fecha=excluded.fecha,datos=excluded.datos`)
@@ -240,9 +273,21 @@ export default {
   const oficinas=Object.keys(bases).filter(o=>incluye(env.PILOT_GPS_OFICINAS,o));
   if(!oficinas.length)return;
   // Una autorización parcial nunca habilita peticiones a las demás estaciones.
-  const control=await env.PILOT_DB.prepare(`SELECT pausado_hasta FROM piloto
-   WHERE id=1 AND oficina='sanfernando' AND estacion=?`).bind(ESTACIONES.sanfernando.id).first();
-  if(!control||control.pausado_hasta>now)return;
+  try{
+   const control=await env.PILOT_DB.prepare(`SELECT pausado_hasta,
+    EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='gps_control') AS legado
+    FROM piloto WHERE id=1 AND oficina='sanfernando' AND estacion=?`).bind(ESTACIONES.sanfernando.id).first();
+   if(!control)throw Error("Identidad central incorrecta");
+   // Mantener una pausa en curso al actualizar desde el Worker anterior.
+   if(control.pausado_hasta>now||(control.legado&&
+      await env.PILOT_DB.prepare("SELECT pausado_hasta FROM gps_control WHERE id=1").first("pausado_hasta")>now)){
+    console.log("GPS piloto: en pausa de proveedor");
+    return;
+   }
+  }catch{
+   console.warn("GPS piloto: revisar identidad y control de pausa en la D1 central");
+   return;
+  }
   const [from,to]=rangoDiaChile(now);
   for(const oficina of oficinas){
    try{await sincronizarOficina(env,oficina,bases[oficina],now,from,to)}
@@ -250,10 +295,15 @@ export default {
     // No registrar mensajes de fetch, URLs, respuestas, excepciones SQL o claves.
     if(e?.pausa){
      await env.PILOT_DB.prepare("UPDATE piloto SET pausado_hasta=max(pausado_hasta,?) WHERE id=1").bind(e.pausa).run();
-     console.warn("GPS piloto: pausa de proveedor",oficina);
+     console.warn("GPS piloto: pausa de proveedor",oficina,e.codigo);
      return;
     }
-    console.warn("GPS piloto: ciclo descartado, se conserva respaldo",oficina);
+    const causas=["Binding incorrecto","Respuesta parcial del proveedor","Respuesta del proveedor no válida",
+     "HTTP incompleto","Respuesta demasiado grande","Cobertura no comprobada","Documento no válido",
+     "Cobertura oficial insuficiente","Cambio de destino","Respaldo ambiguo","Horario reasignado ambiguamente",
+     "IDs repetidos del proveedor","Demasiados cambios"];
+    console.warn("GPS piloto: ciclo descartado, se conserva respaldo",oficina,
+     causas.includes(e?.message)?e.message:"Error al consultar o procesar la respuesta");
    }
   }
  }
