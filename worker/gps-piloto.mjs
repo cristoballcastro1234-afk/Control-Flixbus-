@@ -6,6 +6,7 @@
 
 import {ESTACIONES, leerPrograma} from "../shared/programa.mjs";
 export {ESTACIONES};
+import {verificar} from "./cotejo-temporal.mjs";
 const FMT=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const SEMANA=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",weekday:"long"});
 function chile(utc){
@@ -252,7 +253,8 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  const identity=await db.prepare("SELECT oficina,estacion,validado,lote FROM piloto WHERE id=1").first();
  if(identity?.oficina!==oficina||identity.estacion!==station.id)throw Error("Binding incorrecto");
  if(identity.validado>=now)return;
- const dato=normalizarEstacion(await consultar(env,station.id,from,to),oficina,now);
+ const payload=await consultar(env,station.id,from,to);
+ const dato=normalizarEstacion(payload,oficina,now);
  const counts=Object.fromEntries(station.destinos.map(d=>[d,dato.rows.filter(r=>r.destino===d).length]));
  const comunes=simultaneos(dato.rows);
  const resumen={reconocidas:dato.rows.length,omitidas:dato.omitidas,fueraDeRed:dato.fueraDeRed,otroDia:dato.otroDia,gruposSimultaneos:comunes.size,counts};
@@ -339,6 +341,7 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
   try{await env.REALTIME.get(env.REALTIME.idFromName(oficina)).fetch("https://interno/notificar",{method:"POST"})}
   catch{console.warn("Aviso WebSocket no disponible",oficina)}
  }
+ try{await verificar(db,oficina,dato.fecha,now,lote,payload)}catch{console.warn("Cotejo no disponible",oficina)}
 }
 
 // Orden fijo. Deshabilitar una oficina no debe adelantar a las demás ni

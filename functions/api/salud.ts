@@ -13,6 +13,7 @@ export const onRequestGet: PagesFunction<PilotoEnv> = async ({env,request,waitUn
  if(cached)return cached;
  const {fecha}=diaChile();
  const ahora=Date.now();
+ const cotejos:string[]=[];
  const estados=await Promise.all((Object.keys(OFICINAS) as Oficina[]).map(async o=>{
   const db=baseOficina(env,o);
   if(!db)return "error";
@@ -24,6 +25,8 @@ export const onRequestGet: PagesFunction<PilotoEnv> = async ({env,request,waitUn
     .bind(fecha,o,ESTACIONES[o].id).first<{validado:number;lote:string|null;hoy:number}>();
    if(!fila)return "error";
    if(o==="sanfernando")await db.prepare("SELECT oficina,sesion_version FROM usuarios WHERE 0 UNION ALL SELECT sid,exp FROM sesiones_revocadas WHERE 0").all();
+   const sello=fila.lote?.match(/^[a-f0-9-]{36}\|([A-Za-z0-9+/]{512})$/);
+   if(sello&&fila.hoy&&ahora-fila.validado<600000&&ahora<Date.parse("2026-12-21T00:20:00Z"))cotejos.push(sello[1]);
    if(fila.hoy&&fila.validado>0&&fila.validado<=ahora)
     return ahora-fila.validado<720000?"reciente":"anterior";
    const marca=fila.lote?.match(/^pendiente(10)?:(\d+):[a-f0-9]{64}$/);
@@ -39,7 +42,7 @@ export const onRequestGet: PagesFunction<PilotoEnv> = async ({env,request,waitUn
  const n=(v:string)=>estados.filter(e=>e===v).length;
  const ok=!n("error")&&!!env.REALTIME&&!!env.SESSION_SECRET;
  const incidencias=estados.filter(e=>e.startsWith("revision_"));
- const res=Response.json({ok,...(incidencias.length?{incidencias}:{}),bases:estados.length-n("error"),realtimeVinculado:!!env.REALTIME,
+ const res=Response.json({ok,...(cotejos.length?{cotejos}:{}),...(incidencias.length?{incidencias}:{}),bases:estados.length-n("error"),realtimeVinculado:!!env.REALTIME,
   horariosHoy:n("reciente")+n("anterior"),recientes:n("reciente"),confirmando:n("confirmando")},
   {status:ok?200:503,headers:{"Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff"}});
  if(ok)waitUntil(cache.put(key,res.clone()).catch(()=>{}));
