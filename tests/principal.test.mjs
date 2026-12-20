@@ -1,0 +1,269 @@
+import {test,before,after} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {Miniflare,convertV4MiniflareOptions} from "miniflare";
+import {buildSync} from "esbuild";
+import {setTimeout as delay} from "node:timers/promises";
+import {ESTACIONES} from "../shared/programa.mjs";
+
+const nombres={sanfernando:"GPS_SANFERNANDO",santiago:"GPS_SANTIAGO",curico:"GPS_CURICO",rancagua:"GPS_RANCAGUA",santacruz:"GPS_SANTACRUZ"};
+const origen="https://piloto.test";
+const password="Solo-para-tests";
+const dbs={};
+let mf,admin,operador;
+async function sql(db,file){
+ const statements=[];
+ let sql="";
+ for(const line of readFileSync(file,"utf8").split("\n")){
+  if(!line.trim()||line.trim().startsWith("--"))continue;
+  sql+=line+"\n";
+  if(!/;\s*$/.test(sql)||(/^CREATE TRIGGER/.test(sql)&&! /END;\s*$/.test(sql)))continue;
+  statements.push(db.prepare(sql));sql="";
+ }
+ assert.equal(sql,"");
+ await db.batch(statements);
+}
+async function api(path,cookie="",body,status=200,extra={}){
+ const resp=await mf.dispatchFetch(origen+"/api/"+path,{
+  headers:{Origin:origen,Cookie:cookie,"Content-Type":"application/json",...extra},
+  ...(body?{method:"POST",body:JSON.stringify(body)}:{})
+ });
+ const text=await resp.text();
+ assert.equal(resp.status,status,path+" "+text.slice(0,300));
+ return {...JSON.parse(text),cookie:resp.headers.get("set-cookie")?.split(";")[0]};
+}
+const login=async usuario=>(await api("auth","",{accion:"login",usuario,password})).cookie;
+const runtime={modules:true,compatibilityDate:"2026-04-07",outboundService:()=>new Response("",{status:503})};
+before(async()=>{
+ const realtime={className:"OfficeHub",scriptName:"realtime",useSQLite:true};
+ mf=new Miniflare(convertV4MiniflareOptions({workers:[
+  {...runtime,name:"pages",scriptPath:".wrangler/piloto/index.js",d1Databases:["DB",...Object.values(nombres)],
+   serviceBindings:{ASSETS:req=>{
+    const path=new URL(req.url).pathname;
+    const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/css/tablero.css":path}[path];
+    if(!file)return new Response("",{status:404});
+    const type=file.endsWith(".html")?"text/html":file.endsWith(".js")?"text/javascript":"text/css";
+    return new Response(readFileSync("public"+file),{headers:{"content-type":type+"; charset=utf-8"}});
+   }},
+   durableObjects:{REALTIME:realtime},bindings:{SESSION_SECRET:crypto.randomUUID(),SETUP_TOKEN:"test-only"}},
+  {...runtime,name:"realtime",scriptPath:"worker/realtime.mjs",durableObjects:{REALTIME:{className:"OfficeHub",useSQLite:true}}}
+ ]}));
+ for(const [office,binding] of Object.entries(nombres)){
+  const db=dbs[office]=await mf.getD1Database(binding,"pages");
+  await db.batch([
+   db.prepare("CREATE TABLE piloto(id INTEGER PRIMARY KEY, oficina TEXT, estacion TEXT, validado INTEGER DEFAULT 0,lote TEXT)"),
+   db.prepare("INSERT INTO piloto(id,oficina,estacion) VALUES(1,?,?)").bind(office,ESTACIONES[office].id),
+   db.prepare("CREATE TABLE sync_estado(id INTEGER PRIMARY KEY,revision INTEGER DEFAULT 0,limpieza TEXT DEFAULT '')"),
+   db.prepare("INSERT INTO sync_estado(id) VALUES(1)"),
+   db.prepare("CREATE TABLE programacion_oficial(id INTEGER PRIMARY KEY,fecha TEXT,datos TEXT)"),
+   db.prepare("CREATE TRIGGER sync_gps AFTER INSERT ON programacion_oficial BEGIN UPDATE sync_estado SET revision=revision+1; END"),
+   db.prepare("CREATE TABLE turnos(id INTEGER PRIMARY KEY)")
+  ]);
+ }
+ // Base v2 con administrador y registros anteriores a la actualización.
+ const db=dbs.central=await mf.getD1Database("DB","pages");
+ const {readdirSync}=await import("node:fs");
+ for(const file of readdirSync("migrations").sort())if(/^000[1-8]_/.test(file))await sql(db,"migrations/"+file);
+ const {pbkdf2Sync,randomBytes}=await import("node:crypto");
+ const salt=randomBytes(16);
+ const hash="pbkdf2$25000$"+salt.toString("base64url")+"$"+pbkdf2Sync(password,salt,25000,32,"sha256").toString("base64url");
+ await db.prepare("INSERT INTO usuarios(usuario,password_hash,rol,creado_en) VALUES('admin',?,'admin','anterior')").bind(hash).run();
+ const fecha=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date()).replaceAll("/","-");
+ const domingo=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",weekday:"long"}).format(new Date())==="domingo";
+ await db.prepare("INSERT INTO turnos(fecha,destino,slot_index,hora_plan,updated_at,bus_num,observacion) SELECT ?,destino,slot_index,hora_plan,'antes','77','previa' FROM horarios WHERE grupo=? AND destino='stgo' ORDER BY hora_plan LIMIT 1").bind(fecha,domingo?"domingo":"semana").run();
+ const arranque=await Promise.all([api("auth"),api("auth")]);
+ assert.ok(arranque.every(x=>x.configurado));
+ admin=await login("admin");
+ assert.equal(await db.prepare("SELECT password_hash FROM usuarios WHERE usuario='admin'").first("password_hash"),hash);
+ await api("auth",admin,{accion:"crear-usuario",usuario:"operador",oficina:"curico",password});
+ operador=await login("operador");
+});
+after(async()=>{await mf?.dispose()});
+
+test("La página principal no autoriza dominios ajenos ni vistas previas",async()=>{
+ for(const host of ["control-flixbus-piloto.pages.dev","main.control-flixbus.pages.dev","otro.test"]){
+  const r=await mf.dispatchFetch("https://"+host+"/api/turnos",{headers:{Cookie:admin}});
+  assert.equal(r.status,404);
+ }
+ const r=await mf.dispatchFetch("https://control-flixbus.pages.dev/api/salud");
+ assert.equal(r.status,200);assert.equal((await r.json()).version,3);
+});
+test("Pages compilado y cinco D1 aisladas, incluso ante una identidad intercambiada",async()=>{
+ for(const office of Object.keys(nombres)){
+  const t=await api("turnos?oficina="+office,admin);
+  assert.equal(t.oficina,office);
+  assert.deepEqual(t.estaciones.map(s=>s.id),[ESTACIONES[office].id]);
+  assert.deepEqual(Object.keys(t.destinos).sort(),[...ESTACIONES[office].destinos].sort());
+  assert.equal(t.rows.length,office==="sanfernando"?(t.grupo==="domingo"?74:86):0);
+  if(office!=="curico")for(const path of ["gps","turnos","realtime","horarios"])
+    await api(path+"?oficina="+office,operador,null,403);
+ }
+ await api("turnos","",null,401);
+ await api("turnos?oficina=curico&oficina=santiago",admin,null,403);
+ await api("horarios",operador,null,403);
+
+ assert.equal((await api("turnos",operador)).oficina,"curico");
+ await dbs.curico.prepare("UPDATE piloto SET oficina='santiago'").run();
+ try{await api("turnos",operador,null,503)}
+ finally{await dbs.curico.prepare("UPDATE piloto SET oficina='curico'").run()}
+});
+
+test("Ediciones simultáneas, reintento, actividad y cambio de hora oficial conservan el registro",async()=>{
+ const office="curico",db=dbs[office],path="turnos?oficina=curico";
+ const {fecha,grupo}=await api(path,operador);
+ await api("horarios?oficina=curico",admin,{accion:"agregar",destino:"sanf",horaPlan:"08:30",grupo});
+ const {rows:[r]}=await api(path,operador);
+ const edit={accion:"editar",fecha,destino:r.destino,slotIndex:r.slotIndex};
+ const bus={...edit,cambios:{busNum:"22"},anterior:{busNum:""}};
+ await Promise.all([api(path,operador,bus),api(path,admin,{...edit,cambios:{horaReal:"08:41",observacion:"test",cancelado:true}})]);
+ await api(path,operador,bus);
+ await api(path,admin,{...bus,cambios:{busNum:"33"}},409);
+ await api(path,admin,{...bus,fecha:"01-01-1990"},409);
+ const row={rideId:"abc",destino:r.destino,slotIndex:r.slotIndex,horaPlan:"08:45",tipo:"",terminal:""};
+ const doc={estacion:ESTACIONES.curico.id,fecha,actualizado:Date.now()-1000,visibles:[{...row,llegada:null,salida:null,gps:false}],reservas:[row],ausencias:[]};
+ await db.prepare("UPDATE piloto SET validado=?").bind(doc.actualizado).run();
+ await db.prepare("INSERT INTO programacion_oficial VALUES(1,?,?)").bind(fecha,JSON.stringify(doc)).run();
+ const board=await api(path,operador);
+ assert.equal(board.rows.length,1);
+ const [actual]=board.rows;
+ assert.equal(actual.horaPlan,"08:45");
+ assert.equal(actual.busNum,"22");
+ assert.equal(actual.observacion,"test");
+ assert.equal(actual.cancelado,true);
+ assert.equal(actual.horaReal,"08:41");
+ assert.equal(JSON.stringify(board).includes("rideId"),false);
+ assert.equal((await api("gps",operador)).disponible,true);
+ assert.equal((await api(path+"&fecha="+fecha+"&revision="+board.revision,operador)).sinCambios,true);
+ assert.equal((await api(path+"&accion=actividad",operador)).actividad.length,2);
+ await db.prepare("UPDATE piloto SET validado=validado-700000").run();
+ doc.actualizado-=700000;
+ await db.prepare("UPDATE programacion_oficial SET datos=?").bind(JSON.stringify(doc)).run();
+ assert.equal((await api("gps",operador)).disponible,false);
+ assert.equal((await api(path,operador)).rows[0].horaPlan,"08:45");
+ doc.estacion=ESTACIONES.santiago.id;
+ await db.prepare("UPDATE programacion_oficial SET datos=?").bind(JSON.stringify(doc)).run();
+ const respaldo=await api(path,operador);
+ assert.equal(respaldo.programacionOficial,false);
+ assert.equal(respaldo.rows[0].horaPlan,"08:30");
+ assert.equal(respaldo.rows[0].busNum,"22");
+});
+
+async function socket(office,cookie){
+ const resp=await mf.dispatchFetch(origen+"/api/realtime?oficina="+office,{headers:{Upgrade:"websocket",Cookie:cookie,Origin:origen}});
+ assert.equal(resp.status,101);
+ const ws=resp.webSocket,messages=[];
+ ws.addEventListener("message",e=>messages.push(e.data));
+ ws.accept();
+ return {ws,messages};
+}
+async function esperar(fn){
+ for(let i=0;i<100;i++){if(fn())return;await delay(25)}
+ assert.fail("Tiempo de espera WebSocket");
+}
+test("22 conexiones WebSocket, ping, aislamiento y revocación individual",async()=>{
+ const login2=await login("operador");
+ const sockets=await Promise.all(Array.from({length:22},(_,i)=>socket(i<16?"curico":"santiago",i===0?login2:admin)));
+ try{
+  for(const s of sockets)s.ws.send("ping");
+  await esperar(()=>sockets.every(s=>s.messages.includes("pong")));
+  const {fecha}=await api("turnos",operador);
+  const post={accion:"agregar",slotIndex:Date.now()*1000,destino:"sanf",horaPlan:"08:30",fecha};
+  await api("turnos",operador,post);
+  await esperar(()=>sockets.slice(0,16).every(s=>s.messages.includes("cambio")));
+  assert.ok(sockets.slice(16).every(s=>s.messages.join()==="pong"));
+  let cerrado=false;
+  sockets[0].ws.addEventListener("close",e=>{cerrado=e.code===4001});
+  await api("auth",login2,{accion:"logout"});
+  await esperar(()=>cerrado);
+  await api("turnos",login2,null,401);
+  await api("turnos",operador);
+ }finally{for(const {ws} of sockets)try{ws.close()}catch{}}
+});
+
+test("Cambio y restablecimiento de clave, reasignación y bloqueo concurrente",async()=>{
+ const cambio=await api("auth",operador,{accion:"cambiar-clave",actual:password,nueva:password+"!"});
+ await api("turnos",operador,null,401);
+ await api("turnos",cambio.cookie);
+ await api("auth",admin,{accion:"resetear-clave",usuario:"operador",password});
+ await api("turnos",cambio.cookie,null,401);
+ const anterior=await login("operador");
+ await api("auth",admin,{accion:"asignar-oficina",usuario:"operador",oficina:"santiago"});
+ await api("turnos",anterior,null,401);
+ assert.equal((await api("turnos",await login("operador"))).oficina,"santiago");
+ await Promise.all(Array.from({length:5},()=>api("auth","",{accion:"login",usuario:"operador",password:"incorrecta"},401)));
+ await api("auth","",{accion:"login",usuario:"operador",password},429);
+});
+
+if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída de red y recuperación de guardados",async()=>{
+ const {chromium}=await import("playwright");
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+ const errors=[];
+ try{
+  const base=(await mf.ready).origin;
+  const pages=await Promise.all([1440,390].map(async width=>{
+   const page=await browser.newPage({viewport:{width,height:900}});
+   page.setDefaultTimeout(10000);
+   page.on("pageerror",e=>errors.push(e.message));
+   await page.goto(base+"/login");
+   await page.fill("#usuario","admin");
+   await page.fill("#password",password);
+   await page.click("#boton");
+   await page.waitForFunction(()=>document.querySelector("#estadoConexion")?.textContent.includes("En tiempo real"));
+   return page;
+  }));
+  const [pc,movil]=pages;
+  const input="#field-stgo-"+(await pc.locator('.fila[data-destino="stgo"]').first().getAttribute("data-key")).split(":")[1]+"-busNum";
+  await pc.fill(input,"22");
+  await pc.locator("#buscar").focus();
+  await movil.waitForFunction(sel=>document.querySelector(sel).value==="22",input);
+  await movil.context().setOffline(true);
+  await movil.fill(input,"33");
+  await movil.locator("#buscar").focus();
+  await movil.waitForFunction(()=>document.querySelector("#estadoConexion").textContent.includes("sin guardar"));
+  await movil.context().setOffline(false);
+  await pc.waitForFunction(sel=>document.querySelector(sel).value==="33",input);
+  await pc.reload();
+  await pc.waitForFunction(sel=>document.querySelector(sel)?.value==="33",input);
+  await pc.selectOption("#oficinaSelect","santacruz");
+  await pc.waitForFunction(()=>document.querySelector("#oficinaNombre")?.textContent==="Santa Cruz");
+  assert.equal(await pc.locator(".fila").count(),0);
+  await pc.click("#horarios");
+  await pc.selectOption("#destinoHorario","cur");
+  await pc.click("#cargaHorarios summary");
+  await pc.fill("#horasLote","8:30\n08:45");
+  pc.once("dialog",dialog=>dialog.accept());
+  await pc.click("#guardarLote");
+  await pc.waitForFunction(()=>document.querySelector("#msgHorario").textContent.includes("Salidas agregadas en Santa Cruz · 2"));
+  await pc.reload();
+  await pc.waitForFunction(()=>document.querySelectorAll('.fila[data-destino="cur"]').length===2);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});
+
+
+test("San Fernando conserva el registro de v2 con sus índices aunque cambie la hora oficial",async()=>{
+ const path="turnos?oficina=sanfernando";
+ const t=await api(path,admin);
+ const original=t.rows.find(r=>r.observacion==="previa");
+ assert.ok(original);
+ const db=dbs.sanfernando,fecha=t.fecha;
+ const hora=original.horaPlan;
+ async function publicar(horaPlan,estacion=ESTACIONES.sanfernando.id){
+  const row={rideId:"viaje",destino:"stgo",slotIndex:500000000001,horaPlan,tipo:"directo",terminal:"sur"};
+  const doc={estacion,fecha,actualizado:Date.now()-5,visibles:[{...row,llegada:null,salida:null,gps:false}],reservas:[row],ausencias:[]};
+  await db.prepare("UPDATE piloto SET validado=?").bind(doc.actualizado).run();
+  await db.prepare("INSERT OR REPLACE INTO programacion_oficial VALUES(1,?,?)").bind(fecha,JSON.stringify(doc)).run();
+  return await api(path,admin);
+ }
+ const primera=await publicar(hora);
+ assert.equal(primera.programacionOficial,true);
+ assert.equal(primera.rows[0].slotIndex,original.slotIndex);
+ const segunda=await publicar("09:42");
+ assert.equal(segunda.rows[0].horaPlan,"09:42");
+ assert.equal(segunda.rows[0].observacion,"previa");
+ assert.equal(segunda.rows[0].busNum,original.busNum);
+ const otra=await publicar("11:11",ESTACIONES.curico.id);
+ assert.equal(otra.rows[0].horaPlan,"09:42");
+ assert.equal(await dbs.curico.prepare("SELECT count(*) AS n FROM turnos").first("n"),0);
+ assert.ok(await dbs.curico.prepare("SELECT count(*) AS n FROM v3_turnos").first("n"));
+});

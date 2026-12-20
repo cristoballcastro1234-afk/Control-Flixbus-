@@ -4,7 +4,7 @@ export function diaChile(ahora = new Date()) {
  const p = (tipo:string) => datos.find(d=>d.type===tipo)?.value || "";
  return { fecha: p("day")+"-"+p("month")+"-"+p("year"), grupo: p("weekday")==="domingo" ? "domingo" : "semana" };
 }
-export async function limpiarDias(db:D1Database) {
+export async function limpiarDias(db:Pick<D1Database,"prepare"|"batch">) {
  // Solo se eliminan fechas anteriores: una solicitud que cruce medianoche
  // no puede borrar registros del nuevo día.
  const [d,m,a]=diaChile().fecha.split("-");

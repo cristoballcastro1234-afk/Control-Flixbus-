@@ -29,7 +29,7 @@ export const onRequestGet:PagesFunction<Env>=async({request,env,waitUntil})=>{
   const fila=await env.DB.prepare(`SELECT
    EXISTS(SELECT 1 FROM usuarios WHERE activo=1 AND rol='admin' AND sesion_version>=0 LIMIT 1) AS admin,
    EXISTS(SELECT 1 FROM pragma_table_info('usuarios') WHERE name='oficina') AS oficina,
-   EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='piloto') AS identidad
+   EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='control_v3') AS identidad
    FROM sync_estado WHERE id=1 AND revision IS NOT NULL`).first<{admin:number;oficina:number;identidad:number}>();
   central=!!fila?.admin;
   version=fila?.oficina&&fila.identidad?3:fila&&!fila.oficina&&!fila.identidad?2:0;

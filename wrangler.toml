@@ -13,7 +13,7 @@ id = "715e6f3981204389b93ee5290747de44"
 
 [vars]
 GPS_ENABLED = "true"
-GPS_AUTO_HORARIOS = "false"
+GPS_AUTO_HORARIOS = "true"
 
 # Lectura de las programaciones ya validadas. La base de usuarios sigue siendo DB.
 [[d1_databases]]
