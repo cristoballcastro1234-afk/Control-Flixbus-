@@ -14,6 +14,7 @@ const RUTAS_PUBLICAS = new Set(["/login", "/login.html", "/favicon.ico"]);
 export const onRequest: PagesFunction<Env, string, { sesion: Sesion | null }> = async (context) => {
   const url = new URL(context.request.url);
   const ruta = url.pathname;
+  if (ruta === "/api/salud" && context.request.method === "GET") return context.next();
   const secreto = context.env.SESSION_SECRET || "";
 
   // La sesión se resuelve siempre para que las funciones siguientes puedan usarla,

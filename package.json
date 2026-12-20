@@ -4,21 +4,21 @@
   "version": "2.0.0",
   "scripts": {
     "dev": "wrangler pages dev public",
-    "deploy": "wrangler pages deploy public",
-    "db:create": "wrangler d1 create flixbus-turnos-db",
-    "db:migrate:local": "wrangler d1 migrations apply flixbus-turnos-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply flixbus-turnos-db --remote",
-    "db:migrate:v2:existing": "wrangler d1 execute flixbus-turnos-db --remote --file=./migrations/0005_control_v2.sql",
     "typecheck": "tsc --noEmit",
     "deploy:limpieza": "wrangler deploy --config wrangler.limpieza.toml",
-    "test": "node --test tests/control.test.cjs tests/gps.test.mjs"
+    "test": "node --test tests/*.test.*",
+    "build:piloto": "wrangler pages functions build --outdir .wrangler/piloto",
+    "pretest": "npm run build:piloto"
   },
   "dependencies": {
-    "drizzle-orm": "^0.36.4"
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241022.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261216.0",
+    "playwright": "^1.66.1",
     "typescript": "^5.6.3",
-    "wrangler": "^3.90.0"
+    "wrangler": "^4.0.0"
   }
 }
