@@ -23,9 +23,9 @@ export const turnos = sqliteTable(
     updatedBy: text("updated_by").notNull().default(""),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [
-    primaryKey({ columns: [table.fecha, table.destino, table.slotIndex] }),
-  ],
+  (table) => ({
+    pk: primaryKey({ columns: [table.fecha, table.destino, table.slotIndex] }),
+  }),
 );
 
 export const usuarios = sqliteTable("usuarios", {
@@ -38,12 +38,13 @@ export const usuarios = sqliteTable("usuarios", {
   intentosFallidos: integer("intentos_fallidos").notNull().default(0),
   bloqueadoHasta: text("bloqueado_hasta").notNull().default(""),
   creadoEn: text("creado_en").notNull(),
+  oficina: text("oficina").notNull().default("sanfernando"),
   sessionVersion: integer("sesion_version").notNull().default(0),
 });
 
 export const horarios = sqliteTable("horarios",{
  destino:text("destino").notNull(),slotIndex:integer("slot_index").notNull(),grupo:text("grupo").notNull(),horaPlan:text("hora_plan").notNull(),tipo:text("tipo").notNull().default(""),terminal:text("terminal").notNull().default("")
-},t=>[primaryKey({columns:[t.destino,t.slotIndex]})]);
+},t=>({pk:primaryKey({columns:[t.destino,t.slotIndex]})}));
 export const actividadDia = sqliteTable("actividad_dia",{
  id:integer("id").primaryKey({autoIncrement:true}),fecha:text("fecha").notNull(),destino:text("destino").notNull(),slotIndex:integer("slot_index").notNull(),usuario:text("usuario").notNull(),momento:text("momento").notNull(),anterior:text("anterior"),nuevo:text("nuevo").notNull()
 });

@@ -4,9 +4,20 @@ export class OfficeHub {
  async fetch(request){
   const path=new URL(request.url).pathname;
   if(path==="/conectar"&&request.headers.get("Upgrade")?.toLowerCase()==="websocket"){
+   const sid=request.headers.get("X-Sid"),user=request.headers.get("X-User");
+   const expires=Math.min(Date.now()+15*60000,Number(request.headers.get("X-Exp"))*1000);
+   if(!sid||!user||!Number.isFinite(expires)||expires<=Date.now())return new Response(null,{status:401});
    const pair=new WebSocketPair(),client=pair[0],server=pair[1];
-   this.state.acceptWebSocket(server);server.serializeAttachment({expires:Date.now()+15*60000});
+   this.state.acceptWebSocket(server,["sid:"+sid,"user:"+user]);server.serializeAttachment({expires});
    return new Response(null,{status:101,webSocket:client});
+  }
+  if(path==="/cerrar"&&request.method==="POST"){
+   const tag=request.headers.get("X-Tag");
+   if(!tag)return new Response(null,{status:400});
+   for(const ws of this.state.getWebSockets(tag)){
+    try{ws.close(4001,"Renovar sesión")}catch{}
+   }
+   return new Response(null,{status:204});
   }
   if(path==="/notificar"&&request.method==="POST"){
    for(const ws of this.state.getWebSockets()){

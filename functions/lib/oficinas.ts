@@ -12,3 +12,10 @@ export function baseOficina(env:PilotoEnv,o:Oficina){return ({sanfernando:env.PI
 export function puedeAcceder(rol:string,asignada:string,solicitada:string){return oficinaValida(solicitada)&&(rol==="admin"||asignada===solicitada)}
 export function destinoValido(o:Oficina,d:string){return Object.prototype.hasOwnProperty.call(OFICINAS[o].destinos,d)}
 export async function notificar(env:PilotoEnv,o:Oficina){if(!env.REALTIME)return;try{await env.REALTIME.get(env.REALTIME.idFromName(o)).fetch("https://interno/notificar",{method:"POST"})}catch{/* reconciliación periódica */}}
+
+export async function cerrarConexiones(env:PilotoEnv,tag:string){
+ const hub=env.REALTIME;
+ if(!hub)return;
+ await Promise.allSettled(Object.keys(OFICINAS).map(o=>
+  hub.get(hub.idFromName(o)).fetch("https://interno/cerrar",{method:"POST",headers:{"X-Tag":tag}})));
+}

@@ -1,3 +1,10 @@
+# Control FlixBus 3.0 · piloto multioficina
+
+Usar la [guía del piloto](pilot/README.md) y la [revisión de cuotas](pilot/CUOTAS.md). Preparar la identidad de las cinco D1 antes de publicar. El GPS requiere permiso verificable y sigue desactivado por defecto.
+
+<details>
+<summary>Archivo histórico de la versión 2 · instrucciones obsoletas para esta rama</summary>
+
 # Control FlixBus 2.0 — rama de preparación
 Aplicación Cloudflare Pages + D1. La versión de producción no está modificada.
 ## Sincronización y cuotas gratuitas
@@ -39,3 +46,5 @@ Configuración futura con autorización: crear un namespace Workers KV dedicado,
 La consulta GPS sigue cada 5 min. La programación completa se solicita cada 30 min (05:30–21:40 Chile), no se deducen eliminaciones de la consulta parcial. El modo automático requiere verificar que la API autorizada admite el rango diario completo, sin paginación ni truncamiento, y comparar con el tablero oficial (incluido domingo). El control de cobertura por destino rechaza respuestas vacías, duplicadas, terminales desconocidos, caídas de más del 25% o extremos desplazados en más de 90 minutos; no demuestra por sí solo que la respuesta esté completa. Si falla, se conserva la última programación aprobada del día o los horarios permanentes. No se modifican ni eliminan turnos existentes; se vincula por ID de carrera y, inicialmente, por destino/hora inequívocos. Las bajas después de la primera programación validada requieren dos respuestas completas consecutivas; cualquier registro diario existente se mantiene visible. Los IDs de carreras retiradas se reservan hasta fin de día para permitir ediciones pendientes. La programación pública se guarda en un único registro D1 del día; nunca se guarda historial GPS. El registro se elimina al cambiar de fecha mediante el cron adicional y se ignora si la fecha es anterior. El módulo worker/gps.mjs es independiente del Worker de limpieza.
 
 Antes de activar: aplicar migrations/0008_programacion_oficial.sql en D1; crear KV y Worker independiente con bindings DB (flixbus-turnos-db) y GPS_CACHE, configurar el secreto GPS_API_KEY autorizado y cron */5 * * * *. Configurar Pages GPS_CACHE. Activar GPS_ENABLED=true en ambos; solo tras validar cobertura y CPU en modo GPS, activar GPS_AUTO_HORARIOS=true primero en el Worker, verificar la programación generada y luego en Pages. Para volver al respaldo desactivar GPS_AUTO_HORARIOS en ambos y recargar los clientes. La limpieza existente y sincronización de 12 segundos se conservan. El código no publica la clave. No garantiza límites gratuitos sin medición de CPU, cuotas totales y respuesta diaria real.
+
+</details>

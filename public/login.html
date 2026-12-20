@@ -139,15 +139,21 @@
         elMensaje.className = "mensaje";
     }
 
+    elBoton.disabled=true;
     // Si no hay ningún usuario todavía, la pantalla pasa a modo "crear administrador".
     function revisarEstado() {
         return fetch("/api/auth?accion=estado", { cache: "no-store" })
-            .then(function (respuesta) { return respuesta.json(); })
+            .then(function (respuesta) {
+                if (!respuesta.ok) throw Error("Configuración no disponible");
+                return respuesta.json();
+            })
             .then(function (estado) {
                 if (estado.sesion) {
                     window.location.replace("/");
                     return;
                 }
+                if(typeof estado.configurado!=="boolean")throw Error("Estado inválido");
+                elBoton.disabled=false;
                 modoSetup = !estado.configurado;
                 if (modoSetup) {
                     document.getElementById("subtitulo").textContent = "Crear el primer administrador";
@@ -160,7 +166,7 @@
                 }
             })
             .catch(function () {
-                mostrarError("No se pudo contactar al servidor. Revisa la conexión.");
+                mostrarError("No se pudo verificar la configuración del piloto. Revisa la conexión y recarga.");
             });
     }
 

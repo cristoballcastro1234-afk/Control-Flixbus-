@@ -1,11 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {ESTACIONES,rangoDiaChile,normalizarEstacion,coberturaSegura,generarPrograma,escrituraAutorizada} from "../worker/gps-piloto.mjs";
-const now=Date.parse("2026-11-20T11:44:00Z");
-const s=ESTACIONES;
-const mk=(id,office,city,code,hora="2026-11-20T11:30:00Z")=>({id,calls:[
- {sequence:1,stop:{id:s[office].id},departure:{scheduled:hora,deviation:{deviation_type:"ESTIMATED",deviation_timestamp:"2026-11-20T11:41:00Z",deviation_seconds:660}}},
- {sequence:2,stop:{city:{name:city},code}}]});
+import {now,mk} from "./muestras.mjs";
 test("Las cinco estaciones reconocen únicamente destinos de su propia oficina",()=>{
  const cases=[
  ["sanfernando","Curicó","CUR","cur"],
@@ -66,4 +62,56 @@ test("Rechaza servicios ambiguos para la visualización incluso sin respaldo loc
  assert.equal(coberturaSegura([a,{...a,rideId:"b"}],[],null),false);
  assert.equal(coberturaSegura([a,{...a,horaPlan:"09:30"}],[],null),false);
  assert.equal(coberturaSegura([a,{...a,rideId:"b",horaPlan:"09:30"}],[],null),true);
+});
+
+test("Un extra o un índice huérfano jamás se reasigna por coincidencia de hora",()=>{
+ const r={rideId:"abc",destino:"cur",horaPlan:"08:30",tipo:"",terminal:""};
+ const extras=[{...r,slotIndex:500000000000},{...r,slotIndex:1000000000001}];
+ const p=generarPrograma([r],[],extras,null,now);
+ assert.equal(p.visibles[0].slotIndex,500000000001);
+ assert.throws(()=>generarPrograma([r],extras,[],null,now));
+});
+test("Dos ausencias consecutivas, interrupción y reaparición conservan reservas",()=>{
+ const rows=["08:30","08:45","09:00","09:30"].map((horaPlan,i)=>({rideId:String(i),destino:"cur",horaPlan,tipo:"",terminal:""}));
+ const base=rows.map((r,slotIndex)=>({...r,slotIndex}));
+ const first=generarPrograma(rows,base,[],null,now);
+ const menos=rows.filter(r=>r.rideId!=="1");
+ const uno=generarPrograma(menos,base,[],first,now+300000);
+ const hueco=generarPrograma(menos,base,[],uno,now+900000);
+ assert.equal(hueco.visibles.length,4);
+ const dos=generarPrograma(menos,base,[],hueco,now+1200000);
+ assert.equal(dos.visibles.length,3);
+ assert.equal(dos.reservas.length,4);
+ const vuelta=generarPrograma(rows,base,[],dos,now+1500000);
+ assert.equal(vuelta.visibles[1].slotIndex,1);
+});
+test("Rechaza fechas sin zona, paradas repetidas y paginación",()=>{
+ const ride=mk("r1","santiago","Santa Cruz","SCRZ");
+ const sinZona=mk("r1","santiago","Santa Cruz","SCRZ","2026-11-20T11:30:00");
+ assert.equal(normalizarEstacion({rides:[sinZona]},"santiago",now).omitidas,1);
+ assert.throws(()=>normalizarEstacion({rides:[ride],pagination:{total:2}},"santiago",now));
+ ride.calls.push({...ride.calls[0],sequence:3});
+ assert.equal(normalizarEstacion({rides:[ride]},"santiago",now).omitidas,1);
+});
+
+import {prepararRespaldo} from "../pilot/respaldo.mjs";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+test("La importación offline solo inicializa un grupo vacío de la oficina correcta",()=>{
+ const db=new DatabaseSync(":memory:");
+ try{
+  db.exec(readFileSync("pilot/nueva-oficina.sql","utf8"));
+  db.exec(readFileSync("pilot/identidad/santiago.sql","utf8"));
+  const payload={rides:[mk("privado","santiago","Santa Cruz","SCRZ")]};
+  const sql=prepararRespaldo("santiago","2026-11-20",payload);
+  assert.ok(!sql.includes("privado"));
+  assert.throws(()=>prepararRespaldo("curico","2026-11-20",payload));
+  assert.throws(()=>prepararRespaldo("santiago","2026-11-21",payload));
+  db.exec(sql);db.exec(sql);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM horarios").get().n,1);
+  assert.equal(db.prepare("SELECT hora_plan FROM horarios").get().hora_plan,"08:30");
+  const otro=prepararRespaldo("curico","2026-11-20",{rides:[mk("r1","curico","San Fernando","SFN")]});
+  db.exec("DELETE FROM horarios");db.exec(otro);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM horarios").get().n,0);
+ }finally{db.close()}
 });

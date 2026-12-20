@@ -10,11 +10,11 @@ export async function limpiarDias(db:D1Database) {
  const [d,m,a]=diaChile().fecha.split("-");
  const hoy=a+m+d;
  await db.batch([
+ db.prepare("DELETE FROM programacion_oficial WHERE (substr(fecha,7,4)||substr(fecha,4,2)||substr(fecha,1,2)) < ?").bind(hoy),
  db.prepare("DELETE FROM turnos WHERE (substr(fecha,7,4)||substr(fecha,4,2)||substr(fecha,1,2)) < ?").bind(hoy),
  db.prepare("DELETE FROM actividad_dia WHERE (substr(fecha,7,4)||substr(fecha,4,2)||substr(fecha,1,2)) < ?").bind(hoy)
  ]);
 }
-export const destinos = new Set(["stgo","cur","scrz"]);
 export const horaValida = (v:unknown): v is string => typeof v==="string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
 export const json = (data:unknown,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 export const nuevoSlot = () => Date.now()*1000 + crypto.getRandomValues(new Uint32Array(1))[0]%1000;

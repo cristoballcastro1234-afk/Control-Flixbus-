@@ -1,7 +1,8 @@
-import {oficinaValida} from "../lib/oficinas";
+import {oficinaValida,cerrarConexiones} from "../lib/oficinas";
 interface Env {
   PILOT_DB: D1Database;
   SESSION_SECRET: string;
+  REALTIME?: DurableObjectNamespace;
   SETUP_TOKEN?: string;
 }
 
@@ -10,6 +11,8 @@ export interface Sesion {
   rol: string;
   cuenta: string;
   oficina?: string;
+  sid: string;
+  exp: number;
 }
 
 // Cloudflare limita PBKDF2 a 100.000 iteraciones y el plan gratuito da 10ms de CPU
@@ -90,8 +93,8 @@ function claveHmac(secreto: string) {
   return crypto.subtle.importKey("raw", enc.encode(secreto), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
 }
 
-export async function crearToken(secreto: string, sesion: Sesion): Promise<string> {
-  const payload = { u: sesion.usuario, r: sesion.rol, c: sesion.cuenta, exp: Math.floor(Date.now() / 1000) + DURACION_SESION_SEG };
+export async function crearToken(secreto: string, sesion: Pick<Sesion,"usuario"|"rol"|"cuenta">): Promise<string> {
+  const payload = { sid: crypto.randomUUID(), u: sesion.usuario, r: sesion.rol, c: sesion.cuenta, exp: Math.floor(Date.now() / 1000) + DURACION_SESION_SEG };
   const cuerpo = aBase64Url(enc.encode(JSON.stringify(payload)));
   const firma = await crypto.subtle.sign("HMAC", await claveHmac(secreto), enc.encode(cuerpo));
   return cuerpo + "." + aBase64Url(new Uint8Array(firma));
@@ -110,7 +113,8 @@ export async function verificarToken(secreto: string, token: string): Promise<Se
     const payload = JSON.parse(new TextDecoder().decode(desdeBase64Url(cuerpo)));
     if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
     if (typeof payload.u !== "string" || typeof payload.r !== "string" || typeof payload.c !== "string") return null;
-    return { usuario: payload.u, rol: payload.r, cuenta: payload.c };
+    if (typeof payload.sid !== "string" || !payload.sid) return null;
+    return { usuario: payload.u, rol: payload.r, cuenta: payload.c, sid:payload.sid, exp:payload.exp };
   } catch {
     return null;
   }
@@ -161,7 +165,7 @@ export const onRequestGet: PagesFunction<Env, string, { sesion: Sesion | null }>
   if (accion === "estado") {
     return json({
       configurado: (await contarUsuarios(context.env)) > 0,
-      sesion: sesion,
+      sesion: sesion ? {usuario:sesion.usuario,rol:sesion.rol,oficina:sesion.oficina} : null,
     });
   }
 
@@ -184,7 +188,7 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
 
   const origen = context.request.headers.get("Origin");
   if (origen && origen !== new URL(context.request.url).origin) return json({error:"Petición no permitida"},403);
-  if (!(context.request.headers.get("Content-Type")||"").startsWith("application/json")) return json({error:"Petición inválida"},400);
+  if ((context.request.headers.get("Content-Type")||"").split(";")[0].trim()!=="application/json") return json({error:"Petición inválida"},400);
   let payload: Record<string, unknown>;
   try {
     payload = await context.request.json<Record<string, unknown>>();
@@ -252,22 +256,22 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
     }
 
     if (!(await verificarPassword(password, fila.passwordHash))) {
-      const intentos = Number(fila.intentos || 0) + 1;
-      const bloqueadoHasta =
-        intentos >= MAX_INTENTOS ? new Date(Date.now() + BLOQUEO_MINUTOS * 60000).toISOString() : "";
-      await context.env.PILOT_DB
-        .prepare("UPDATE usuarios SET intentos_fallidos = ?, bloqueado_hasta = ? WHERE usuario = ?")
-        .bind(intentos >= MAX_INTENTOS ? 0 : intentos, bloqueadoHasta, usuario)
-        .run();
+      // La cuenta y el bloqueo se comprueban dentro de la misma escritura.
+      const now=Date.now();
+      await context.env.PILOT_DB.prepare(`UPDATE usuarios SET
+        bloqueado_hasta=CASE WHEN intentos_fallidos+1>=? THEN ? ELSE '' END,
+        intentos_fallidos=(intentos_fallidos+1)%?
+        WHERE usuario=? AND password_hash=? AND bloqueado_hasta<=?`)
+        .bind(MAX_INTENTOS,new Date(now+BLOQUEO_MINUTOS*60000).toISOString(),
+              MAX_INTENTOS,usuario,fila.passwordHash,new Date(now).toISOString()).run();
       return json({ error: "Usuario o contraseña incorrectos" }, 401);
     }
 
-    if (Number(fila.intentos || 0) !== 0 || fila.bloqueadoHasta) {
-      await context.env.PILOT_DB
-        .prepare("UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta = '' WHERE usuario = ?")
-        .bind(usuario)
-        .run();
-    }
+    const autorizado=await context.env.PILOT_DB.prepare(`UPDATE usuarios
+      SET intentos_fallidos=0,bloqueado_hasta='' WHERE usuario=? AND activo=1
+      AND password_hash=? AND sesion_version=? AND bloqueado_hasta<=?`)
+      .bind(usuario,fila.passwordHash,fila.sessionVersion,new Date().toISOString()).run();
+    if(!autorizado.meta.changes)return json({error:"Vuelve a iniciar sesión"},401);
 
     const token = await crearToken(secreto, { usuario: fila.usuario, rol: fila.rol, cuenta: fila.creadoEn+":"+fila.sessionVersion });
     return json({ ok: true, sesion: { usuario: fila.usuario, rol: fila.rol, nombre: fila.nombre } }, 200, {
@@ -277,6 +281,11 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
 
   // --- Cerrar sesión ---
   if (accion === "logout") {
+    if(sesion){
+      await context.env.PILOT_DB.prepare("INSERT OR IGNORE INTO sesiones_revocadas(sid,exp) VALUES(?,?)")
+        .bind(sesion.sid,sesion.exp).run();
+      context.waitUntil(cerrarConexiones(context.env,"sid:"+sesion.sid));
+    }
     return json({ ok: true }, 200, { "Set-Cookie": cookieSesion("", 0) });
   }
 
@@ -298,11 +307,15 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
       return json({ error: "La contraseña actual no es correcta" }, 401);
     }
 
-    await context.env.PILOT_DB
-      .prepare("UPDATE usuarios SET password_hash = ? WHERE usuario = ?")
-      .bind(await hashPassword(nueva), sesion.usuario)
-      .run();
-    return json({ ok: true });
+    const nuevaCuenta=await context.env.PILOT_DB.prepare(`UPDATE usuarios SET
+      password_hash=?,sesion_version=sesion_version+1,intentos_fallidos=0,bloqueado_hasta=''
+      WHERE usuario=? AND password_hash=? AND activo=1 AND creado_en||':'||sesion_version=?
+      RETURNING creado_en||':'||sesion_version AS cuenta`)
+      .bind(await hashPassword(nueva),sesion.usuario,fila.passwordHash,sesion.cuenta).first<{cuenta:string}>();
+    if(!nuevaCuenta)return json({error:"La cuenta cambió. Inicia sesión nuevamente"},409);
+    context.waitUntil(cerrarConexiones(context.env,"user:"+sesion.usuario));
+    const token=await crearToken(secreto,{...sesion,cuenta:nuevaCuenta.cuenta});
+    return json({ok:true},200,{"Set-Cookie":cookieSesion(token,DURACION_SESION_SEG)});
   }
 
   // De aquí en adelante solo administradores.
@@ -325,13 +338,14 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
       .first();
     if (existe) return json({ error: "Ese usuario ya existe" }, 409);
 
-    await context.env.PILOT_DB
+    const creado=await context.env.PILOT_DB
       .prepare(
         `INSERT INTO usuarios (usuario, nombre, password_hash, rol, activo, creado_en, oficina)
-         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+         VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT(usuario) DO NOTHING`,
       )
       .bind(usuario, String(payload.nombre || usuario).slice(0, 60), await hashPassword(password), rol, new Date().toISOString(),oficina)
       .run();
+    if(!creado.meta.changes)return json({error:"Ese usuario ya existe"},409);
     return json({ ok: true });
   }
 
@@ -339,6 +353,7 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
     const usuario=normalizarUsuario(payload.usuario);const oficina=payload.oficina;
     if(!oficinaValida(oficina))return json({error:"Oficina inválida"},400);
     const r=await context.env.PILOT_DB.prepare("UPDATE usuarios SET oficina=?,sesion_version=sesion_version+1 WHERE usuario=? AND rol='operador' AND oficina<>?").bind(oficina,usuario,oficina).run();
+    if(r.meta.changes)context.waitUntil(cerrarConexiones(context.env,"user:"+usuario));
     return r.meta.changes?json({ok:true}):json({error:"Usuario no encontrado, administrador o sin cambios"},400);
   }
 
@@ -349,10 +364,11 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
     if (errorPassword) return json({ error: errorPassword }, 400);
 
     const resultado = await context.env.PILOT_DB
-      .prepare("UPDATE usuarios SET password_hash = ?, intentos_fallidos = 0, bloqueado_hasta = '' WHERE usuario = ?")
+      .prepare("UPDATE usuarios SET password_hash = ?, sesion_version=sesion_version+1, intentos_fallidos = 0, bloqueado_hasta = '' WHERE usuario = ?")
       .bind(await hashPassword(password), usuario)
       .run();
     if (!resultado.meta.changes) return json({ error: "Ese usuario no existe" }, 404);
+    context.waitUntil(cerrarConexiones(context.env,"user:"+usuario));
     return json({ ok: true });
   }
 
@@ -364,6 +380,7 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
       ? await context.env.PILOT_DB.prepare("UPDATE usuarios SET activo=1 WHERE usuario=? AND activo=0").bind(usuario).run()
       : await context.env.PILOT_DB.prepare("UPDATE usuarios SET activo=0, sesion_version=sesion_version+1 WHERE usuario=? AND activo=1 AND (rol<>'admin' OR (SELECT COUNT(*) FROM usuarios WHERE rol='admin' AND activo=1)>1)").bind(usuario).run();
     if (!r.meta.changes) return json({error:"Usuario no encontrado, sin cambios o último administrador"},400);
+    context.waitUntil(cerrarConexiones(context.env,"user:"+usuario));
     return json({ok:true});
   }
 
@@ -382,6 +399,7 @@ export const onRequestPost: PagesFunction<Env, string, { sesion: Sesion | null }
 
     const r = await context.env.PILOT_DB.prepare("DELETE FROM usuarios WHERE usuario=? AND (rol<>\'admin\' OR activo=0 OR (SELECT COUNT(*) FROM usuarios WHERE rol=\'admin\' AND activo=1)>1)").bind(usuario).run();
     if (!r.meta.changes) return json({error:"Debe quedar al menos un administrador activo"},400);
+    context.waitUntil(cerrarConexiones(context.env,"user:"+usuario));
     return json({ ok: true });
   }
 

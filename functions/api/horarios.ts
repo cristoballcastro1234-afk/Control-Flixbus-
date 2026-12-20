@@ -1,8 +1,8 @@
 import {destinoValido,type Oficina} from "../lib/oficinas";
 
-import { destinos,horaValida,json,nuevoSlot,cuerpo,origenValido } from "../lib/dia";
+import { horaValida,json,nuevoSlot,cuerpo,origenValido } from "../lib/dia";
 import type {Sesion} from "./auth";
-interface Env{DB:D1Database}
+type Env=unknown;
 type Datos={sesion:Sesion|null;office:Oficina;officeDb:D1Database};
 export const onRequestGet:PagesFunction<Env,string,Datos>=async({env,data})=>{
  if(data.sesion?.rol!=="admin")return json({error:"Sin permiso"},403);
@@ -13,14 +13,14 @@ export const onRequestPost:PagesFunction<Env,string,Datos>=async({env,data,reque
  if(data.sesion?.rol!=="admin")return json({error:"Sin permiso"},403);
  if(!origenValido(request))return json({error:"Petición no permitida"},403);
  const p=await cuerpo(request);if(!p)return json({error:"Petición inválida"},400);
- const destino=String(p.destino||"");const id=Number(p.slotIndex);
+ const destino=String(p.destino||"");const id=typeof p.slotIndex==="number"?p.slotIndex:NaN;
  if(!destinoValido(data.office,destino))return json({error:"Destino inválido"},400);
  if(p.accion==="eliminar"){
   if(!Number.isSafeInteger(id)||id<0)return json({error:"Horario inválido"},400);
   await data.officeDb.prepare("DELETE FROM horarios WHERE destino=? AND slot_index=?").bind(destino,id).run();
   return json({ok:true});
  }
- if(!["semana","domingo"].includes(String(p.grupo))||!horaValida(p.horaPlan))return json({error:"Horario inválido"},400);
+ if(typeof p.grupo!=="string"||!["semana","domingo"].includes(p.grupo)||!horaValida(p.horaPlan))return json({error:"Horario inválido"},400);
  const tipo=String(p.tipo||(destino==="stgo"?"directo":"")),terminal=String(p.terminal||(destino==="stgo"?"sur":""));
  if(!["","directo","indirecto"].includes(tipo)||!["","sur","san-borja"].includes(terminal)||(destino!=="stgo"&&(tipo||terminal)))return json({error:"Ruta o terminal inválido"},400);
  if(p.accion==="editar"){

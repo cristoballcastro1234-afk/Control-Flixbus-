@@ -1,16 +1,29 @@
 import {diaChile,json} from "../lib/dia";
+import {leerPrograma} from "../../shared/programa.mjs";
 import type {Sesion} from "./auth";
-// Solo se leen datos públicos normalizados desde la D1 aislada; no claves API.
-export const onRequestGet:PagesFunction<unknown,string,{sesion:Sesion|null;officeDb:D1Database}>=async({data})=>{
+import type {Oficina} from "../lib/oficinas";
+
+type Desvio={tipo:string;hora:string;segundos:number;actualizado:number|null};
+type Servicio={destino:string;slotIndex:number;horaPlan:string;llegada:Desvio|null;salida:Desvio|null;gps:boolean};
+function publicar(d:Desvio|null){
+ return d?{tipo:d.tipo,hora:d.hora,segundos:d.segundos,actualizado:d.actualizado}:null;
+}
+export function telemetria(visibles:Servicio[]){
+ return visibles.map(r=>({destino:r.destino,slotIndex:r.slotIndex,horaPlan:r.horaPlan,
+  llegada:publicar(r.llegada),salida:publicar(r.salida),gps:r.gps}));
+}
+
+type Datos={sesion:Sesion|null;officeDb:D1Database;office:Oficina};
+export const onRequestGet:PagesFunction<unknown,string,Datos>=async({data})=>{
  if(!data.sesion)return json({error:"No autenticado"},401);
+ const fecha=diaChile().fecha;
+ const sinDatos={habilitado:true,disponible:false};
  try{
-  const r=await data.officeDb.prepare("SELECT fecha,datos FROM programacion_oficial WHERE id=1 AND fecha=?").bind(diaChile().fecha).first<{fecha:string;datos:string}>();
-  if(!r)return json({habilitado:true,disponible:false});
-  const d=JSON.parse(r.datos);
-  const age=Date.now()-Number(d.actualizado);
-  if(!Array.isArray(d.visibles)||!Number.isFinite(age)||age< -60000||age>600000)return json({habilitado:true,disponible:false});
-  const rows=d.visibles.map((x:any)=>({destino:x.destino,horaPlan:x.horaPlan,
-   llegada:x.llegada||null,salida:x.salida||null,gps:x.gps===true}));
-  return json({habilitado:true,disponible:true,fecha:r.fecha,actualizado:d.actualizado,rows});
- }catch{return json({habilitado:true,disponible:false})}
+  const r=await data.officeDb.prepare(`SELECT datos,validado FROM programacion_oficial
+   JOIN piloto USING(id) WHERE id=1 AND fecha=?`).bind(fecha).first<{datos:string;validado:number}>();
+  if(!r||Date.now()-r.validado>=600000||r.validado>Date.now())return json(sinDatos);
+  const d=leerPrograma(r.datos,data.office,fecha);
+  if(!d||d.actualizado>r.validado||diaChile().fecha!==fecha)return json(sinDatos);
+  return json({habilitado:true,disponible:true,fecha,actualizado:r.validado,rows:telemetria(d.visibles)});
+ }catch{return json(sinDatos)}
 };
