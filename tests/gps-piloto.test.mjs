@@ -203,3 +203,18 @@ test("Una ruta ajena al catálogo no se confunde con una salida inválida ni con
  assert.equal(dato.omitidas,2);
  assert.deepEqual(dato.rows.map(r=>r.rideId),["a"]);
 });
+
+test("Curicó · filtra las dos medianoches locales y conserva las salidas válidas aunque cambie el día UTC",()=>{
+ const salida=(id,ts)=>mk(id,"curico","San Fernando","SFN",ts);
+ const rides=[salida("ayer","2026-11-20T02:59:59Z"),salida("inicio","2026-11-20T03:00:00Z"),
+  salida("fin","2026-11-21T02:59:59Z"),salida("mañana","2026-11-21T03:00:00Z")];
+ const d=normalizarEstacion({rides},"curico",now);
+ assert.deepEqual(d.rows.map(x=>[x.rideId,x.horaPlan]),[["inicio","00:00"],["fin","23:59"]]);
+ assert.equal(d.otroDia,2);
+ assert.equal(d.omitidas,0);
+ const invalidas=[salida("mal","2026-11-31T01:30:00Z"),salida("lejos","2026-11-23T11:30:00Z"),mk("otra","santiago","San Fernando","SFN")];
+ const mal=normalizarEstacion({rides:[...rides,...invalidas]},"curico",now);
+ assert.deepEqual(mal.descartes,["hora","fecha","estacion"]);
+ assert.equal(mal.omitidas,3);
+ assert.equal(mal.otroDia,2);
+});

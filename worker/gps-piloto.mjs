@@ -10,6 +10,11 @@ const FMT=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Santiago",year:"num
 const SEMANA=new Intl.DateTimeFormat("es-CL",{timeZone:"America/Santiago",weekday:"long"});
 function chile(utc){
  if(typeof utc!=="number"&&(typeof utc!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(utc)))return null;
+ // Date.parse normaliza fechas imposibles como 31 de febrero.
+ if(typeof utc==="string"){
+  const y=Number(utc.slice(0,4)),m=Number(utc.slice(5,7)),d=Number(utc.slice(8,10));
+  if(!d||!m||m>12||d>new Date(Date.UTC(y,m,0)).getUTCDate()||Number(utc.slice(11,13))>23)return null;
+ }
  const ts=typeof utc==="number"?utc:Date.parse(utc);
  if(!Number.isFinite(ts)||Math.abs(ts)>8640000000000000)return null;
  const p=Object.fromEntries(FMT.formatToParts(new Date(ts)).map(x=>[x.type,x.value]));
@@ -49,8 +54,8 @@ export function normalizarEstacion(payload,oficina,now){
     [meta.total,meta.total_count,meta.totalCount].some(n=>n!=null&&Number(n)!==payload.rides.length)))
    throw Error("Respuesta parcial del proveedor");
  }
- const fecha=chile(now).fecha,rows=[];
- let fueraDeRed=0;
+ const {fecha,dia}=chile(now),rows=[];
+ let fueraDeRed=0,otroDia=0;
  const descartes=new Set();
  function descartar(motivo){descartes.add(motivo)}
  for(const ride of payload.rides){
@@ -59,7 +64,14 @@ export function normalizarEstacion(payload,oficina,now){
      new Set(ride.calls.map(c=>c.sequence)).size!==ride.calls.length){descartar("secuencia");continue}
   const match=ride.calls.filter(x=>x?.stop?.id===station.id);if(match.length!==1){descartar("estacion");continue}
   const origin=match[0],at=chile(origin.departure?.scheduled);
-  if(!at||at.fecha!==fecha){descartar(!at?"hora":"fecha");continue}
+  if(!at){descartar("hora");continue}
+  // Los recorridos nocturnos pueden traer una parada del día contiguo.
+  // Filtrar por la salida local de la estación, nunca por la fecha UTC del viaje.
+  if(at.fecha!==fecha){
+   if(Math.abs(Date.parse(at.dia)-Date.parse(dia))===86400000)otroDia++;
+   else descartar("fecha");
+   continue;
+  }
   const later=ride.calls.filter(x=>Number.isFinite(x?.sequence)&&x.sequence>origin.sequence).sort((a,b)=>a.sequence-b.sequence);
   const final=later.at(-1)?.stop;if(!final){descartar("sin_salida");continue}
   const destino=destinoCiudad(final.city?.name);
@@ -79,7 +91,7 @@ export function normalizarEstacion(payload,oficina,now){
    llegada:desvio(origin.arrival,fecha,now),salida:desvio(origin.departure,fecha,now),gps:!!ride.location?.coordinates});
  }
  if(new Set(rows.map(x=>x.rideId)).size!==rows.length)throw Error("IDs repetidos del proveedor");
- return {fecha,actualizado:now,rows,fueraDeRed,descartes:[...descartes],omitidas:payload.rides.length-rows.length-fueraDeRed};
+ return {fecha,actualizado:now,rows,fueraDeRed,otroDia,descartes:[...descartes],omitidas:payload.rides.length-rows.length-fueraDeRed-otroDia};
 }
 // La identidad de una salida es la carrera del proveedor. Su hora puede
 // cambiar o coincidir con la de otro servicio del mismo destino.
@@ -243,7 +255,7 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
  const dato=normalizarEstacion(await consultar(env,station.id,from,to),oficina,now);
  const counts=Object.fromEntries(station.destinos.map(d=>[d,dato.rows.filter(r=>r.destino===d).length]));
  const comunes=simultaneos(dato.rows);
- const resumen={reconocidas:dato.rows.length,omitidas:dato.omitidas,fueraDeRed:dato.fueraDeRed,gruposSimultaneos:comunes.size,counts};
+ const resumen={reconocidas:dato.rows.length,omitidas:dato.omitidas,fueraDeRed:dato.fueraDeRed,otroDia:dato.otroDia,gruposSimultaneos:comunes.size,counts};
  // Descartar respuestas incompletas antes de leer la programación o los turnos.
  if(dato.omitidas||!dato.rows.length){
   console.warn("GPS piloto: cobertura no comprobada",oficina,resumen,dato.descartes);

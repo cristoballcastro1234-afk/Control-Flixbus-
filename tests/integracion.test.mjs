@@ -519,11 +519,12 @@ test("Curicó · cron, confirmación doble de coincidencias, reordenación y rep
   db.prepare("UPDATE piloto SET validado=0,lote=NULL"),db.prepare("DELETE FROM turnos")]);
  let reloj=now-120000,peticiones=0;
  const rides=["uno","dos"].map(id=>mk(id,"curico","San Fernando","SFN"));
+ const contigua=mk("otro-dia","curico","San Fernando","SFN","2026-11-21T03:00:00Z");
  t.mock.method(Date,"now",()=>reloj);
  t.mock.method(globalThis,"fetch",async url=>{
   assert.ok(url.pathname.includes(ESTACIONES.curico.id));
   peticiones++;
-  return Response.json({rides});
+  return Response.json({rides:[...rides,contigua]});
  });
  const tick=()=>gps.scheduled({cron:"* * * * *",scheduledTime:reloj},env);
  const leer=async()=>JSON.parse(await db.prepare("SELECT datos FROM programacion_oficial").first("datos")||"null");
