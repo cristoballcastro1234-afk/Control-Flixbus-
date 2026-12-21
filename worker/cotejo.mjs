@@ -50,7 +50,8 @@ export function comparar(payload,oficina,fecha,raw,turnos,now){
   mapa.delete(viaje.id);
 
   const terminal=d!=="stgo"?"":fin.stop.code==="STSU"?"sur":fin.stop.code==="SNTG"?"san-borja":null;
-  const tipo=d!=="stgo"?"":viaje.calls.some(p=>p.sequence>parada.sequence&&p.stop?.code==="RNC")?"indirecto":"directo";
+  const tipo=d!=="stgo"?"":viaje.calls.some(p=>p.sequence>parada.sequence&&p.sequence<fin.sequence&&
+   ([ESTACIONES.rancagua.id,ESTACIONES.sanfernando.id].includes(p.stop?.id)||(!p.stop?.id&&p.stop?.code==="RNC")))?"indirecto":"directo";
   if(r.horaPlan!==hora)c.hora++;
   if(r.destino!==d)c.destino++;
   if(r.terminal!==terminal)c.terminal++;

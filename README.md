@@ -1,5 +1,32 @@
-# Control FlixBus 2.0 — rama de preparación
-Aplicación Cloudflare Pages + D1. La versión de producción no está modificada.
+# Control FlixBus 3.0
+
+La página principal se publica desde `main`. Los Workers `flixbus-gps-piloto` y `flixbus-realtime-piloto` se publican desde `v3-multioficina-piloto`. El sufijo forma parte de sus nombres en Cloudflare. San Fernando conserva los usuarios y registros operativos en su base histórica. Las otras cuatro oficinas usan sus propias tablas v3 en las D1 de cada terminal.
+
+## Carga continua y ahorro
+
+El Worker con `wrangler.gps-piloto.toml` consulta la jornada de Chile por UUID de estación. Los servicios con hora de salida programada se incluyen aunque no haya coordenadas ni estimaciones en vivo. Se mantiene el último horario válido del día en caso de fallos. Al cambiar la fecha se requiere una nueva programación y la carga inicial puede necesitar dos lecturas coincidentes. No se reutilizan viajes de ayer como si fueran de hoy.
+
+| Hora de Chile | Intervalo por terminal |
+|---|---|
+| 00:00 a 00:09 | 5 minutos para confirmar el nuevo día |
+| 00:10 a 04:59 | 10 minutos |
+| 05:00 a 21:39 | 5 minutos |
+| 21:40 a 23:59 | 10 minutos |
+
+Un solo cron cada minuto y como máximo una consulta oficial por ejecución. Un día local de 24 horas suma 245 turnos de consulta por terminal, 1.225 en total, con independencia del número de operadores. Ante 401, 403 o 429 se respeta la pausa compartida del proveedor. El modo opcional de 10 minutos todo el día requiere cambiar a la vez `PILOT_GPS_MINUTOS` a `10` y la expresión a `*/2 * * * *`.
+
+Con 22 pestañas visibles durante 24 horas y WebSocket estable, la referencia es de 15.840 reconciliaciones, 3.168 conexiones, 3.168 actualizaciones por conexión, hasta 5.390 avisos GPS que causan recargas y 1.440 invocaciones del cron. Son unas 29.000 solicitudes antes de ediciones, avisos entre oficinas, reconexiones, navegación y otros servicios. El [límite diario compartido de Workers Free](https://developers.cloudflare.com/workers/platform/limits/) es de 100.000 solicitudes. [D1 Free](https://developers.cloudflare.com/d1/platform/pricing/) admite 5 millones de filas leídas y 100.000 escritas al día. Revisar asimismo el uso de CPU y Durable Objects en la cuenta.
+
+Cada comprobación de avisos consulta la revisión y la identidad de las otras cuatro oficinas. Cuando hay cambios se reutilizan en memoria las salidas de cada oficina mientras coincidan fecha y revisión. Si solo cambió otra oficina, la aplicación recibe las novedades sin volver a leer el listado de turnos local. Los reintentos de WebSocket se espacian hasta cinco minutos durante una caída y la consulta HTTP continúa cada minuto mientras la pestaña esté visible.
+
+## Recorridos y avisos
+
+El tablero agrupa por destino final. Las paradas intermedias se muestran en el servicio. El cruce entre oficinas exige coincidencia de fecha chilena, carrera, destino, terminal y orden de paso. En el terminal final se muestran las salidas registradas en otras oficinas en una sección de lectura independiente. El aviso nunca actualiza los campos del operador local. Las filas anteriores fuera de los grupos habituales se conservan en «Otros registros».
+
+## Documentación histórica de la versión 2
+
+Las instrucciones siguientes solo describen las versiones anteriores. No usar sus horarios, migraciones ni configuración GPS para la versión 3.
+
 ## Sincronización y cuotas gratuitas
 - Se conserva el intervalo de 12 segundos en cada pestaña visible. Cada GET sin cambios lee únicamente la cuenta y una fila de revisión, además de los costes de índices. El tablero completo se recupera si cambia la revisión, la fecha o tras un guardado propio. No hay caché persistente de datos de buses.
 - Aplicar también `migrations/0006_sync_ligera.sql` después de 0005, tanto en prueba como en producción. La migración 0006 es repetible y no elimina registros. Los triggers incrementan la revisión dentro de la misma operación que modifica horarios o turnos.

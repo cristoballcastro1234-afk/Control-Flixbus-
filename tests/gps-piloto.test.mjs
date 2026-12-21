@@ -119,18 +119,19 @@ test("La importación offline solo inicializa un grupo vacío de la oficina corr
 
 import {oficinaProgramada} from "../worker/gps-piloto.mjs";
 test("Cron escalonado reparte cada ventana entre las cinco estaciones, también con horario de invierno",()=>{
- for(const start of ["2026-11-20T08:30:00Z","2026-06-01T09:30:00Z"]){
+ for(const start of ["2026-11-20T03:00:00Z","2026-06-01T04:00:00Z"]){
   const inicio=Date.parse(start),adelanto=new Map(),conteo={};
   const turno=(ts,delay=0,cron="* * * * *")=>oficinaProgramada({scheduledTime:ts,cron},ts+delay);
-  for(let minuto=-1;minuto<=971;minuto++){
+  for(let minuto=0;minuto<1440;minuto++){
    const ts=inicio+minuto*60000,o=turno(ts,10000);
-   if(minuto<0||minuto>970){assert.equal(o,null);continue}
-   assert.equal(o,["sanfernando","santiago","curico","rancagua","santacruz"][minuto%5]);
-   if(adelanto.has(o))assert.equal(ts-adelanto.get(o),300000);
+   const paso=minuto<10||(minuto>=300&&minuto<1300)?1:2;
+   if(minuto%paso){assert.equal(o,null);continue}
+   assert.equal(o,["sanfernando","santiago","curico","rancagua","santacruz"][(minuto/paso)%5]);
+   if(adelanto.has(o))assert.ok(ts-adelanto.get(o)>=300000&&ts-adelanto.get(o)<=600000);
    adelanto.set(o,ts);
    conteo[o]=(conteo[o]||0)+1;
   }
-  assert.deepEqual(conteo,{sanfernando:195,santiago:194,curico:194,rancagua:194,santacruz:194});
+  assert.deepEqual(conteo,{sanfernando:245,santiago:245,curico:245,rancagua:245,santacruz:245});
   assert.equal(turno(inicio,0,"*/5 * * * *"),null);
   assert.equal(turno(inicio,61000),null);
   assert.equal(turno(inicio,-1),null);
@@ -171,12 +172,12 @@ test("El modo opcional de diez minutos respeta turnos, horarios de Chile y lími
    assert.equal(turno(5,"*/2 * * * *"),null);
    assert.equal(turno(0,"* * * * *"),null);
    const o=turno(10,"*/2 * * * *");
-   if(m<330||m>1300||m%2===1){assert.equal(o,null);continue}
+   if(m%2===1){assert.equal(o,null);continue}
    assert.ok(Object.hasOwn(ESTACIONES,o));
    if(prev.has(o))assert.equal(ts-prev.get(o),600000);
    prev.set(o,ts);totales[o]=(totales[o]||0)+1;
   }
-  assert.deepEqual(totales,{sanfernando:98,santiago:97,curico:97,rancagua:97,santacruz:97});
+  assert.deepEqual(totales,{sanfernando:144,santiago:144,curico:144,rancagua:144,santacruz:144});
  }
 });
 
@@ -232,4 +233,22 @@ test("Santiago reconoce la salida de Terminal Sur hacia San Borja sin importar s
  const datos=normalizarEstacion({rides:[ida,ajena]},"santiago",now);
  assert.deepEqual(datos.rows.map(x=>[x.rideId,x.destino,x.terminal]),[["ida","stgo","san-borja"]]);
  assert.equal(datos.omitidas,1);
+});
+
+test("Programado conserva una sola salida sin GPS y mantiene las paradas intermedias en orden",()=>{
+ const viaje=mk("prueba","santacruz","Santiago","STSU");
+ delete viaje.calls[0].departure.deviation;
+ viaje.calls[1].sequence=4;
+ viaje.calls[1].stop.id=ESTACIONES.santiago.id;
+ viaje.calls.push({sequence:3,stop:{id:ESTACIONES.rancagua.id}},{sequence:2,stop:{id:ESTACIONES.sanfernando.id}});
+ const {rows}=normalizarEstacion({rides:[viaje]},"santacruz",now);
+ const {visibles}=generarPrograma(rows,[],[],null,now);
+ assert.equal(visibles.length,1);
+ assert.deepEqual(visibles[0].via,["sanfernando","rancagua"]);
+ assert.equal(visibles[0].hasta,"santiago");
+ assert.equal(visibles[0].tipo,"indirecto");
+ assert.equal(visibles[0].gps,false);
+ assert.equal(visibles[0].salida,null);
+ viaje.calls[1].stop={city:{name:"Santiago"},code:"SNTG"};
+ assert.equal(normalizarEstacion({rides:[viaje]},"santacruz",now).rows[0].hasta,null);
 });

@@ -5,7 +5,7 @@ import { diaChile, limpiarDias, horaValida, json, cuerpo, origenValido } from ".
 import type { Sesion } from "./auth";
 import {leerPrograma} from "../../shared/programa.mjs";
 import {telemetria} from "./gps";
-import {avisarPaso,marcaPaso,salidasCurico,type DiaOficial,type Paso} from "../lib/paso-curico";
+import {avisarPaso,estadoPasos,obtenerPasos,paradas,type DiaOficial} from "../lib/pasos";
 import type {Entorno as Env} from "../lib/oficinas";
 type Contexto = {sesion:Sesion|null;office:Oficina;officeDb:import("../lib/operacion").Operacion};
 type Turno = {destino:string;slotIndex:number;horaPlan:string;busNum:string;horaLlegada:string;horaReal:string;cancelado:number|boolean;eliminado:number|boolean;tipo:string|null;terminal:string|null;motivo:string;observacion:string;updatedAt:string;updatedBy:string};
@@ -50,11 +50,22 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
   const r=await data.officeDb.prepare("SELECT id,destino,slot_index AS slotIndex,usuario,momento,anterior,nuevo FROM actividad_dia WHERE fecha=? ORDER BY id DESC LIMIT 250").bind(dia.fecha).all();
   return json({fecha:dia.fecha,actividad:r.results});
  }
- const recibe=data.office==="sanfernando"&&!!env.GPS_CURICO;
- const paso=recibe?await marcaPaso(env.GPS_CURICO,data.sesion.sid):"";
+ const remoto=await estadoPasos(env,data.office,dia.fecha,data.sesion.sid);
  const meta={...dia,now:Date.now(),usuario:data.sesion.usuario,rol:data.sesion.rol,gpsHabilitado:true,realtime:!!env.REALTIME,estaciones:estacionesOficina(data.office),oficina:data.office,oficinaNombre:OFICINAS[data.office].nombre,destinos:OFICINAS[data.office].destinos,oficinas:Object.entries(OFICINAS).filter(([id])=>data.sesion!.rol==="admin"||id===data.office).map(([id,o])=>({id,nombre:o.nombre}))};
- if(estado.limpieza===dia.fecha && params.get("fecha")===dia.fecha && params.get("revision")===String(estado.revision)&&(!recibe||params.get("paso")===paso)){
-  return json({...meta,revision:estado.revision,gpsValidado:estado.validado,...confirmacion(estado),sinCambios:true});
+ if(estado.limpieza===dia.fecha && params.get("fecha")===dia.fecha && params.get("revision")===String(estado.revision)){
+  const base={...meta,revision:estado.revision,gpsValidado:estado.validado,...confirmacion(estado),sinCambios:true};
+  if(!params.has("paso")||params.get("paso")===remoto.marca)return json(base);
+  if(params.get("version")==="3.2"){
+   // Si solo cambió otra estación, no recorrer todos los turnos locales.
+   const fila=await data.officeDb.prepare(`SELECT datos FROM programacion_oficial JOIN sync_estado USING(id)
+    WHERE id=1 AND fecha=? AND revision=?`).bind(dia.fecha,estado.revision).first<{datos:string}>();
+   const doc=fila&&leerPrograma(fila.datos,data.office,dia.fecha);
+   if(doc&&doc.actualizado<=estado.validado){
+    const cambios=await obtenerPasos(remoto,dia.fecha,data.office,doc);
+    if(diaChile().fecha!==dia.fecha)return json({error:"Cambió el día operativo. Reintenta."},409);
+    return json({...base,...cambios,now:Date.now()});
+   }
+  }
  }
  // La revisión y las filas se leen en una misma transacción D1, para no
  // marcar como recibido un cambio que no está incluido en la respuesta.
@@ -91,21 +102,17 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
   const grupo=h.destino+":"+h.horaPlan;
   totales.set(grupo,(totales.get(grupo)||0)+1);
  }
- let avisos=new Map<number,Paso>();
- let marca=paso;
- if(oficial&&paso&&env.GPS_CURICO){
-  try{avisos=await salidasCurico(env.GPS_CURICO,dia.fecha,oficial)}
-  catch{marca="";console.warn("Lectura de salidas de Curicó no disponible")}
- }
+ const {paso,pasos,llegadas}=await obtenerPasos(remoto,dia.fecha,data.office,oficial);
  if(diaChile().fecha!==dia.fecha)return json({error:"Cambió el día operativo. Reintenta."},409);
- const rows=hs.map(r=>{
+ const rows=hs.map((r,i)=>{
   const grupo=r.destino+":"+r.horaPlan,total=totales.get(grupo)||0;
   const ordenGrupo=(orden.get(grupo)||0)+1;
   if(total>1)orden.set(grupo,ordenGrupo);
   const k=r.destino+":"+r.slotIndex;
   const real=porId.get(k); porId.delete(k);
-  const previo=r.destino==="stgo"?avisos.get(r.slotIndex):undefined;
-  return {...vista(data.office,real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r),...(oficial?{horaPlan:r.horaPlan,oficial:true}:{}),...(previo?{pasoCurico:previo}:{}),...(total>1?{simultanea:ordenGrupo+"/"+total}:{})};
+  const previos=pasos[k];
+  const curico=previos?.find(p=>p.oficina===OFICINAS.curico.nombre);
+  return {...vista(data.office,real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r),...(oficial?{horaPlan:r.horaPlan,oficial:true,via:paradas(oficial.visibles[i])}:{}),...(previos?{pasos:previos}:{}),...(curico?{pasoCurico:curico}:{}),...(total>1?{simultanea:ordenGrupo+"/"+total}:{})};
  });
  // Una coincidencia de hora no identifica una carrera. Un extra puede
  // tener un terminal diferente incluso si coincide con un servicio oficial.
@@ -113,7 +120,7 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
   const anterior=oficial?.reservas.find(x=>x.destino===r.destino&&x.slotIndex===r.slotIndex);
   rows.push({...vista(data.office,r,anterior||undefined),manual:true});
  }
- return json({...meta,...(recibe?{paso:marca}:{}),now:Date.now(),revision,gpsValidado,...confirmacion(rev.results[0] as Estado),gpsRows:oficial?telemetria(oficial.visibles):[],programacionOficial:!!oficial,programados:hs.length,rows});
+ return json({...meta,paso,llegadas,now:Date.now(),revision,gpsValidado,...confirmacion(rev.results[0] as Estado),gpsRows:oficial?telemetria(oficial.visibles):[],programacionOficial:!!oficial,programados:hs.length,rows});
 };
 function validar(k:Campo,v:unknown) {
  if(k==="cancelado"||k==="eliminado")return typeof v==="boolean";
@@ -186,8 +193,8 @@ export const onRequestPost:PagesFunction<Env,string,Contexto> = async ({env,data
  if(diaChile().fecha!==dia.fecha)return json({error:"Cambió el día operativo. Actualiza el tablero."},409);
  const guardado=await data.officeDb.prepare(sql+condicion).bind(...baseVals,...valores,...limites).run();
  if(!guardado.meta.changes)return json({error:"Otro dispositivo cambió este campo. Revisa la actividad antes de reintentar.",conflicto:true},409);
- if(data.office==="curico"&&destino==="stgo"&&oficial&&oficial.actualizado<=Number(raw?.validado)&&
+ if(oficial&&oficial.actualizado<=Number(raw?.validado)&&
     pares.some(([k])=>k==="horaReal"||k==="cancelado"||k==="eliminado"))
-  waitUntil(avisarPaso(env,dia.fecha,oficial,id));
+  waitUntil(avisarPaso(env,data.office,oficial,destino,id));
  return json({ok:true});
 };
