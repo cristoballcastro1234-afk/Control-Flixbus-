@@ -6,10 +6,11 @@ import {operacion,type Operacion} from "./operacion";
 type Viaje={rideId:string;destino:string;tipo:string;terminal:string;horaPlan:string;slotIndex:number;
  via?:Oficina[];hasta?:Oficina|null;horaFinal?:string|null;gps?:boolean};
 export type DiaOficial={visibles:Viaje[];ausencias:string[];actualizado:number};
-type Registro={destino:string;slotIndex:number;horaReal:string};
-type Paso={oficina:string;programada:string;real:string;minutos:number};
+type Registro={destino:string;slotIndex:number;horaReal:string;busNum:string;horaLlegada:string};
+type Paso={oficina:string;programada:string;real:string|null;minutos:number|null;
+ busNum:string;horaLlegada:string|null};
 type Reporte={viaje:Viaje;paso:Paso};
-type Llegada={programada:string|null;pasos:Paso[]};
+type Llegada={programada:string|null;pasos:Paso[];dePaso:boolean;destino:string};
 type Fuente={o:Oficina;db:Operacion;revision:number};
 const minutos=(h:string)=>Number(h.slice(0,2))*60+Number(h.slice(3));
 const clave=(r:Registro|Viaje)=>r.destino+":"+r.slotIndex;
@@ -61,8 +62,8 @@ export async function estadoPasos(env:Entorno,oficina:Oficina,fecha:string,sid:s
 }
 
 type Documento={validado:number;datos:string;revision:number};
-// Solo se reutilizan salidas oficiales mínimas, nunca objetos D1, datos de
-// personal o promesas entre peticiones. Máximo una entrada por oficina.
+// Solo se reutilizan marcaciones de servicios oficiales, nunca objetos D1,
+// notas, usuarios o promesas entre peticiones. Una entrada por oficina.
 const cache=new Map<Oficina,{fecha:string;revision:number;salidas:Reporte[]}>();
 async function despachos({o,db,revision}:Fuente,fecha:string):Promise<Reporte[]>{
  const anterior=cache.get(o);
@@ -72,27 +73,34 @@ async function despachos({o,db,revision}:Fuente,fecha:string):Promise<Reporte[]>
   db.prepare(`SELECT validado,datos,revision FROM piloto JOIN programacion_oficial USING(id)
    JOIN sync_estado USING(id) WHERE id=1 AND oficina=? AND estacion=? AND fecha=?`)
    .bind(o,ESTACIONES[o].id,fecha),
-  db.prepare(`SELECT destino,slot_index AS slotIndex,hora_real AS horaReal FROM turnos
-   WHERE fecha=? AND eliminado=0 AND cancelado=0 AND hora_real<>''`).bind(fecha)
+  db.prepare(`SELECT destino,slot_index AS slotIndex,hora_real AS horaReal,
+    hora_llegada AS horaLlegada,bus_num AS busNum FROM turnos
+   WHERE fecha=? AND eliminado=0 AND cancelado=0
+   AND (hora_real<>'' OR hora_llegada<>'' OR bus_num<>'')`).bind(fecha)
  ]);
  const doc=programa.results[0] as Documento|undefined;
  if(!doc||!Number.isSafeInteger(doc.validado)||doc.validado>Date.now())return [];
  const dia:DiaOficial|null=leerPrograma(doc.datos,o,fecha);
  if(!dia||dia.actualizado>doc.validado)return [];
- const reales=new Map((turnos.results as Registro[]).map(r=>[clave(r),r.horaReal]));
+ const registros=new Map((turnos.results as Registro[]).map(r=>[clave(r),r]));
  const ausentes=new Set(dia.ausencias),salidas:Reporte[]=[];
  for(const r of dia.visibles){
-  const real=reales.get(clave(r));
-  if(!horaValida(real)||ausentes.has(r.rideId))continue;
+  const t=registros.get(clave(r));
+  if(!t||ausentes.has(r.rideId))continue;
+  const real=horaValida(t.horaReal)?t.horaReal:null;
+  const horaLlegada=horaValida(t.horaLlegada)?t.horaLlegada:null;
+  const busNum=typeof t.busNum==="string"?t.busNum.trim().slice(0,30):"";
+  if(!real&&!horaLlegada&&!busNum)continue;
   const {rideId,destino,slotIndex,terminal,tipo,horaPlan,via,hasta,horaFinal}=r;
   salidas.push({viaje:{rideId,destino,slotIndex,terminal,tipo,horaPlan,via,hasta,horaFinal},
-   paso:{oficina:OFICINAS[o].nombre,programada:horaPlan,real,minutos:minutos(real)-minutos(horaPlan)}});
+   paso:{oficina:OFICINAS[o].nombre,programada:horaPlan,real,horaLlegada,busNum,
+    minutos:real?minutos(real)-minutos(horaPlan):null}});
  }
  cache.set(o,{fecha,revision:doc.revision,salidas});
  return salidas;
 }
 
-export async function obtenerPasos(estado:Awaited<ReturnType<typeof estadoPasos>>,fecha:string,o:Oficina,local:DiaOficial|null){
+export async function obtenerPasos(estado:Awaited<ReturnType<typeof estadoPasos>>,fecha:string,o:Oficina,local:DiaOficial|null,detalle:boolean){
  const propias=new Map(local?.visibles.map(r=>[r.rideId,r]));
  const ausentes=new Set(local?.ausencias);
  const pasos:Record<string,Paso[]>={},finales=new Map<string,Llegada>();
@@ -109,23 +117,28 @@ export async function obtenerPasos(estado:Awaited<ReturnType<typeof estadoPasos>
    continue;
   }
   for(const {viaje:r,paso:aviso} of fuente.value){
-   if(ausentes.has(r.rideId))continue;
+   if(ausentes.has(r.rideId)||(!detalle&&!aviso.real))continue;
    const aqui=propias.get(r.rideId);
    if(aqui){
     if(mismoTramo(r,aqui,o))(pasos[clave(aqui)]??=[]).push(aviso);
-   }else if(esFinal(r,o)){
-    // El terminal final no tiene salida propia. No crear un turno ficticio.
-    const llegada=finales.get(r.rideId)??{programada:horaValida(r.horaFinal)?r.horaFinal:null,pasos:[] as Paso[]};
+   }else if(esFinal(r,o)||(detalle&&Array.isArray(r.via)&&r.via.includes(o))){
+    // El UUID de la parada consta en la ruta oficial. Si aún no hay una
+    // fila local de la misma carrera, mostrar el aviso sin crear otra salida.
+    const dePaso=!esFinal(r,o);
+    const destino=r.destino==="stgo"?(r.terminal==="sur"?"Terminal Sur":"San Borja"):
+     (OFICINAS[estado.fuentes[i].o].destinos as Record<string,string>)[r.destino];
+    const llegada=finales.get(r.rideId)??{dePaso,destino,
+     programada:!dePaso&&horaValida(r.horaFinal)?r.horaFinal:null,pasos:[] as Paso[]};
     llegada.pasos.push(aviso);
     finales.set(r.rideId,llegada);
    }
   }
  }
- const llegadas=[...finales.values()];
+ const llegadas=[...finales.values()].filter(v=>v.pasos.some(p=>p.real));
  for(const lista of [...Object.values(pasos),...llegadas.map(l=>l.pasos)])
   lista.sort((a,b)=>a.programada.localeCompare(b.programada));
  llegadas.sort((a,b)=>(a.programada??a.pasos[0].programada).localeCompare(b.programada??b.pasos[0].programada));
- return {paso,pasos,llegadas};
+ return {paso,pasos,llegadas,avisosParciales:!paso||fuentes.length<4};
 }
 
 // El socket indica que hay cambios. La API autenticada resuelve los avisos

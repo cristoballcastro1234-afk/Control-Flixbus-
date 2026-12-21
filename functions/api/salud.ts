@@ -41,12 +41,15 @@ export const onRequestGet:PagesFunction<Env>=async({request,env,waitUntil})=>{
  const ok=central&&!!version&&bases===5&&!!env.SESSION_SECRET&&!!env.REALTIME;
  // Solo indica si los programas oficiales del día permiten vincular viajes.
  const enlaceCurico=!!(programas.curico&&programas.sanfernando&&hayEnlace(programas.curico,programas.sanfernando,"sanfernando"));
+ const desdeSantiago=(o:"sanfernando"|"rancagua")=>!!(programas.santiago&&programas[o]&&
+  hayEnlace(programas.santiago,programas[o],o));
+ const enlacesSantiago={sanfernando:desdeSantiago("sanfernando"),rancagua:desdeSantiago("rancagua")};
  const dias=Object.values(programas);
  const recorridos=dias.filter(p=>p.visibles.every(r=>Array.isArray(r.via))).length;
  const conProgramadosSinGPS=dias.filter(p=>p.visibles.some(r=>r.gps===false&&!p.ausencias.includes(r.rideId))).length;
  const conParadas=dias.filter(p=>p.visibles.some(r=>r.via?.length)).length;
  const conDestinoEnRed=dias.filter(p=>p.visibles.some(r=>r.hasta)).length;
- const response=Response.json({ok,central,version,bases,enlaceCurico,recorridos,conParadas,conDestinoEnRed,conProgramadosSinGPS,realtimeVinculado:!!env.REALTIME,
+ const response=Response.json({ok,central,version,bases,enlaceCurico,enlacesSantiago,recorridos,conParadas,conDestinoEnRed,conProgramadosSinGPS,realtimeVinculado:!!env.REALTIME,
   horariosHoy:estaciones.filter(x=>x>=2).length,recientes:estaciones.filter(x=>x===3).length},
   {status:ok?200:503,headers:{"Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff"}});
  waitUntil(cache.put(key,response.clone()).catch(()=>{}));

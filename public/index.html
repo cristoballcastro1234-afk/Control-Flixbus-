@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#17251c">
 <title>Control de buses | FlixBus</title>
-<link rel="stylesheet" href="/css/tablero.css?v=3-recorridos-24h-1">
-<script src="/js/tablero.js?v=3-recorridos-24h-1" defer></script>
+<link rel="stylesheet" href="/css/tablero.css?v=3-marcaciones-1">
+<script src="/js/tablero.js?v=3-marcaciones-1" defer></script>
 </head>
 <body>
 <header class="top">
@@ -31,7 +31,7 @@
  </section>
  <p id="otrasFilas" class="otras-filas" hidden></p>
  <section class="workspace">
-  <div class="section-heading"><div><h2>Tablero del día</h2><p>Filtra por destino. Los cambios se guardan automáticamente.</p></div><span id="reloj" class="clock"></span></div>
+  <div class="section-heading"><div><h2>Tablero del día</h2><p>Toca un horario para ver las marcaciones del viaje. Los cambios se guardan automáticamente.</p></div><span id="reloj" class="clock"></span></div>
   <div class="filters no-print">
    <div class="tabs" id="destinos" role="group" aria-label="Filtrar por destino"><button data-destino="" aria-pressed="true">Todos</button></div>
    <div class="filter-right"><label><span class="sr-only">Buscar horario o bus</span><input id="buscar" type="search" placeholder="Buscar horario o N° de bus"></label><label><span class="sr-only">Filtrar estado</span><select id="filtro"><option value="">Todos los estados</option><option value="proximas">Desde ahora · horario programado</option><option value="extras">Extras y registros aparte</option><option value="pendiente">Pendientes</option><option value="atrasado">Atrasados activos</option><option value="despachado">Despachados</option><option value="cancelado">Cancelados</option><option value="eliminado">Eliminados de hoy</option></select></label><button id="extra" class="primary">+ Bus extra</button></div>
@@ -43,13 +43,24 @@
   <p id="gpsEstado" role="status" class="gps-estado no-print" hidden></p>
   <details id="avisosLlegada" class="no-print" hidden>
    <summary id="resumenLlegadas">Buses despachados hacia esta oficina</summary>
-   <p>Salidas registradas hoy por otras oficinas. La hora de llegada es la programada por FlixBus.</p>
+   <p>Toca un viaje para ver sus marcaciones. Estos avisos no suman salidas a tu oficina.</p>
    <div id="listaLlegadas"></div>
   </details>
   <div id="tablero" aria-busy="true"><div class="empty">Cargando servicios…</div></div>
  </section>
  <footer>Control operativo · Hora oficial de Chile · Los registros operativos y su actividad se eliminan al cambiar de día.</footer>
 </main>
+<dialog id="dlgRecorrido" aria-labelledby="viajeTitulo">
+ <div class="dialog-head">
+  <div><div class="eyebrow">MARCACIONES DEL VIAJE</div><h2 id="viajeTitulo"></h2></div>
+  <button type="button" data-close="dlgRecorrido" class="close" aria-label="Cerrar marcaciones" autofocus>×</button>
+ </div>
+ <p class="viaje-explica">El atraso se calcula en cada terminal según su propia hora programada.</p>
+ <p id="viajeAviso" role="status" hidden></p>
+ <ol id="viajeMarcas" class="lista-marcas"></ol>
+ <p id="viajeSigue" hidden></p>
+ <button type="button" data-close="dlgRecorrido" class="primary volver-tablero">Volver al tablero</button>
+</dialog>
 <dialog id="dlgExtra"><form id="formExtra"><div class="dialog-head"><div><div class="eyebrow">SERVICIO DEL DÍA</div><h2>Agregar bus extra</h2></div><button type="button" data-close="dlgExtra" class="close" aria-label="Cerrar">×</button></div><label>Destino<select name="destino" required><option value="stgo">Santiago</option><option value="cur">Curicó</option><option value="scrz">Santa Cruz</option></select></label><label>Hora programada<input name="horaPlan" type="time" required></label><p class="hint">Solo se agrega al día actual.</p><div class="dialog-actions"><button type="button" data-close="dlgExtra" class="secondary">Volver</button><button class="primary">Agregar servicio</button></div></form></dialog>
 <dialog id="dlgNota"><form id="formNota"><div class="dialog-head"><div><div class="eyebrow" id="notaSub"></div><h2 id="notaTitulo"></h2></div><button type="button" data-close="dlgNota" class="close" aria-label="Cerrar">×</button></div><label id="motivoWrap">Motivo (opcional)<select name="motivo"><option value="">Sin especificar</option><option>Panne mecánica</option><option>Suspensión del servicio</option><option>Bus de reemplazo</option><option>Error de programación</option><option>Otro</option></select></label><label class="observacion-cancelacion">Observaciones (opcional)<textarea name="observacion" maxlength="250" rows="3" placeholder="Añade un comentario si es necesario"></textarea></label><div class="dialog-actions"><button type="button" data-close="dlgNota" class="secondary">Volver</button><button class="primary" id="notaGuardar">Guardar</button></div></form></dialog>
 <dialog id="dlgActividad" class="wide"><div class="dialog-head"><div><div class="eyebrow">SOLO DÍA ACTUAL</div><h2>Actividad de hoy</h2></div><button data-close="dlgActividad" class="close" aria-label="Cerrar">×</button></div><p class="hint">Últimos 250 cambios del día. No se conservan después del cierre diario.</p><button id="actualizarActividad" class="secondary">Actualizar</button><div id="listaActividad" class="activity-list" aria-live="polite"></div></dialog>

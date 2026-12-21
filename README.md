@@ -23,6 +23,10 @@ Cada comprobación de avisos consulta la revisión y la identidad de las otras c
 
 El tablero agrupa por destino final. Las paradas intermedias se muestran en el servicio. El cruce entre oficinas exige coincidencia de fecha chilena, carrera, destino, terminal y orden de paso. En el terminal final se muestran las salidas registradas en otras oficinas en una sección de lectura independiente. El aviso nunca actualiza los campos del operador local. Las filas anteriores fuera de los grupos habituales se conservan en «Otros registros».
 
+En celular o PC, cada horario incluye el botón **Ver viaje**. El detalle se actualiza con el tablero y muestra las marcaciones de las oficinas anteriores y el registro local. Cada parada calcula su diferencia frente a su propia hora de salida programada. Si falta una salida no se infiere su atraso. El buscador también reconoce la máquina registrada en las oficinas anteriores. Solo viajan el nombre de la oficina, el número de máquina, las horas y la diferencia calculada. Las notas y los datos del personal permanecen en la oficina de origen.
+
+Si la ruta incluye el UUID de una oficina que aún no tiene una fila local vinculada, el despacho se muestra en **Buses hacia esta oficina**. Los cambios de número de máquina, llegada y salida, así como las correcciones y anulaciones, avisan por WebSocket a las oficinas siguientes. Abrir una marcación reutiliza la información recibida.
+
 ## Documentación histórica de la versión 2
 
 Las instrucciones siguientes solo describen las versiones anteriores. No usar sus horarios, migraciones ni configuración GPS para la versión 3.
