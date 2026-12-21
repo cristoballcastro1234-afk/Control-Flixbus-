@@ -201,7 +201,7 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
  try{
   const base=(await mf.ready).origin;
   const pages=await Promise.all([1440,390].map(async width=>{
-   const page=await browser.newPage({viewport:{width,height:900}});
+   const page=await browser.newPage({viewport:{width,height:900},hasTouch:width===390,isMobile:width===390});
    page.setDefaultTimeout(10000);
    page.on("pageerror",e=>errors.push(e.message));
    await page.goto(base+"/login");
@@ -212,6 +212,12 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
    return page;
   }));
   const [pc,movil]=pages;
+  const horas=await movil.locator(".fila:visible .hora").allTextContents();
+  assert.deepEqual(horas,[...horas].sort());
+  assert.ok(new Set(await movil.locator(".fila:visible").evaluateAll(rs=>rs.map(r=>r.dataset.destino))).size>1);
+  assert.ok(await movil.locator("#mobileHistory").isVisible());
+  assert.equal(await movil.locator(".ir-pendiente:visible").count(),0);
+  assert.equal(await pc.locator(".ir-pendiente:visible").count(),3);
   const input="#field-stgo-"+(await pc.locator('.fila[data-destino="stgo"]').first().getAttribute("data-key")).split(":")[1]+"-busNum";
   await pc.fill(input,"22");
   await pc.locator("#buscar").focus();
@@ -242,21 +248,40 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   const k=await pc.locator('.fila[data-destino="stgo"]').first().getAttribute("data-key");
   const fila='.fila[data-key="'+k+'"]';
   await movil.locator(fila+" .marks button").first().click();
-  await movil.locator(fila+" .marks button").last().click();
-  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaReal]")?.value,fila);
-  // Con ambas horas registradas aún falta ingresar el número de máquina.
+  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaLlegada]")?.value,fila);
   assert.ok(await movil.locator(fila).isVisible());
+  await movil.locator(fila+" .marks button").last().click();
+  await movil.locator(fila).waitFor({state:"hidden"});
+  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaReal]")?.value,fila);
+  assert.ok(await pc.locator(fila).isVisible());
+  assert.equal(await movil.locator(".fila:visible").count(),1);
+  await movil.setViewportSize({width:890,height:390});
+  assert.ok(await movil.locator("#mobileHistory").isVisible());
+  assert.equal(await movil.locator(".fila:visible").count(),1);
+  await movil.setViewportSize({width:390,height:900});
+  await movil.click("#salidasAnteriores");
+  assert.ok(await movil.locator(fila).isVisible());
+  // Corregir el número de máquina desde el historial mantiene la ficha al escribir.
   await movil.fill(fila+" [name=busNum]","1");
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="1",fila);
   assert.ok(await movil.locator(fila+" [name=busNum]").isVisible());
   await movil.fill(fila+" [name=busNum]","123");
   await movil.locator("#buscar").focus();
-  await movil.locator(fila).waitFor({state:"hidden"});
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="123",fila);
-  assert.ok(await pc.locator(fila).isVisible());
-  assert.equal(await movil.locator(".fila:visible").count(),1);
-  await movil.click("#salidasAnteriores");
-  assert.ok(await movil.locator(fila).isVisible());
+  await pc.reload();
+  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="123",fila);
+  for(const width of [1440,760]){
+   await pc.setViewportSize({width,height:900});
+   assert.equal(await pc.locator(".fila:visible").count(),2);
+   assert.ok(await pc.locator("#mobileHistory").isHidden());
+   assert.match(await pc.locator(fila).innerText(),/Máquina 123/);
+   await pc.locator(".ir-pendiente:visible").click();
+   assert.equal(await pc.evaluate(()=>document.activeElement.closest(".fila")?.querySelector(".hora").textContent),"08:45");
+  }
+  await pc.selectOption("#filtro","pendiente");
+  assert.equal(await pc.locator(".fila:visible").count(),1);
+  await pc.click("#mostrarDia");
+  assert.equal(await pc.locator(".fila:visible").count(),2);
   await movil.click("#extra");
   await movil.fill("#formExtra [name=horaPlan]","09:15");
   await movil.click("#formExtra .primary");

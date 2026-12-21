@@ -87,9 +87,11 @@ input::placeholder{color:#5d7160;opacity:1}
 .lane-title{background:#45684c;color:#fafbf0;justify-content:space-between;padding:12px 16px;gap:8px}
 .lane-title svg{color:#d7edbc}
 h3{font-size:19px;letter-spacing:-.42px;font-weight:665;gap:7px}
-.lane-title>span{font-size:13px;font-weight:510;color:#ecf6e3}
+.lane-title{flex-wrap:wrap}
+.lane-info{display:grid;gap:4px;min-width:0}
+.grupo-count{font-size:13px;font-weight:510;color:#ecf6e3}
 .stack{padding:9px;scrollbar-width:thin;scrollbar-color:#7b9779 #c9d9c5}
-.columns .stack{max-height:max(605px,calc(100dvh - 125px));overflow-y:auto}
+.dia-completo .stack{max-height:max(370px,calc(100dvh - 120px));overflow-y:auto;scrollbar-width:auto}
 .service{
  --surface:#edf1e2;--stroke:#b6c9b0;--accent:#83a27c;--text:#405f40;--tag:#dae7cf;
  background:var(--surface);border:1px solid var(--stroke);border-left:4px solid var(--accent);
@@ -435,7 +437,7 @@ dialog :is(select,input,textarea){background:var(--field)}
 .box input:placeholder-shown+.glyph{display:none}
 .top .tools{gap:clamp(12px,1.4vw,22px)}
 #conexion,.source,.ir-pendiente,.last .prev>span:last-child{line-height:1.4}
-#conexion,.source,.ir-pendiente,.lane-title>h3{display:flex;align-items:center;gap:6px}
+#conexion,.source,.ir-pendiente,.lane-info h3{display:flex;align-items:center;gap:6px}
 #conexion,.source,#otrasFilas{color:#3e5f46;font-size:13px;flex-wrap:wrap}
 #conexion[data-state=error],#conexion[data-state=pending],.saving-mark,.notice{background:#f7e4bc;color:#704409;padding:6px 9px;border-radius:8px;font-weight:565}
 #conexion[data-state=error],.notice.error{background:#f1d9d0;color:#802f24}
@@ -448,11 +450,21 @@ dialog :is(select,input,textarea){background:var(--field)}
 .source{justify-content:space-between;margin-bottom:10px}
 .source:has(#gpsEstado[hidden]):has(#cambiarOrigen[hidden]){display:none}
 #otrasFilas{margin-top:10px}
-#mobileHistory,.print-value{display:none}
-.ir-pendiente{color:inherit;font-size:13px;min-height:29px;font-weight:525}
-.ir-pendiente:disabled{cursor:default}
-.ir-pendiente:disabled .glyph{display:none}
-.ir-pendiente:not(:disabled):hover{text-decoration:underline}
+.print-value{display:none}
+#mobileHistory{display:flex;gap:5px;background:#c6d6c0;border-radius:11px;padding:4px;margin-bottom:8px}
+#mobileHistory button{min-height:42px;border-radius:8px;flex:1;color:#304d39;font-size:13px}
+#mobileHistory [aria-pressed=true]{background:#426749;color:#f7f9ec}
+#mostrarDia{margin-bottom:12px;text-decoration:underline}
+.ir-pendiente{color:#22462b;background:#e0f0cc;border-radius:9px;font-size:13px;min-height:38px;font-weight:660;padding:7px 11px}
+.ir-pendiente .glyph svg{color:inherit}
+.ir-pendiente:disabled{cursor:default;color:#dfebd9;background:#56765d}
+.ir-pendiente:not(:disabled):hover{background:#c6e79a}
+.dia-completo .lane-title{scroll-margin-top:6px}
+.dia-completo.single .lane+.lane{margin-top:14px}
+@media(max-width:1170px){
+ .columns .lane-title{align-items:stretch;flex-direction:column}
+ .columns .ir-pendiente{width:100%}
+}
 .stack{position:relative}
 .columns .lane[data-destino=otros]{grid-column:1/-1}
 .service .gps-line{margin-top:7px;font-size:12.5px;line-height:1.45;color:#305771;font-weight:535}
@@ -547,9 +559,6 @@ summary{cursor:pointer;font-weight:600;line-height:1.5}
  #gpsEnlaces{grid-area:2/2;justify-self:end}
  .incoming{grid-column:1/-1;justify-self:start;margin-left:0}
  #gpsEnlaces:not([hidden])+.incoming{margin-left:0}
- #mobileHistory{display:flex;gap:5px;background:#c6d6c0;border-radius:11px;padding:4px;margin-bottom:8px}
- #mobileHistory button{min-height:42px;border-radius:8px;flex:1;color:#304d39;font-size:13px}
- #mobileHistory [aria-pressed=true]{background:#426749;color:#f7f9ec}
  #conexion:not([data-state=ok]){grid-column:1/-1}
  #conexion:not([data-state=ok])+#gpsEnlaces{grid-row:auto}
  .source{font-size:12px;margin:8px 0}
@@ -570,7 +579,7 @@ summary{cursor:pointer;font-weight:600;line-height:1.5}
 @media(max-width:365px){
  .tools #cuenta{font-size:12px}
  .tools #cuenta [data-icon]{display:none}
- #mobileHistory button{font-size:12px}
+#mobileHistory button{font-size:12px}
  .single .confirmed{font-size:12px}
  .caption .state-select select{font-size:12px}
 }

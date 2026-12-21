@@ -54,15 +54,15 @@ test("Programación de domingo y metadatos fijos",()=>{
  }finally{db.close()}
 });
 
-test("Móvil: solo mueve salidas completas confirmadas; PC muestra todo",()=>{
+test("Móvil: mueve al historial la salida real confirmada y PC conserva todo",()=>{
  const fragment=js.slice(0,js.indexOf('$("formNota").addEventListener'));
  const ctx=vm.createContext({Intl,Date,Map,Set,console,matchMedia:()=>({matches:true})});
  const checks=vm.runInContext(fragment+`
  const r={destino:"stgo",slotIndex:1,busNum:"123",horaLlegada:"08:00",horaReal:"08:05",eliminado:false};
  const falta={...r,horaReal:""};
- const a=completo(falta),b=completo(r),c=historialVisible(r);
+ const a=salidaConfirmada(falta),c=historialVisible(r);
  serverRows.set(key(r),r);
- const d=historialVisible(r);
+ const b=salidaConfirmada(r),d=historialVisible(r);
  anteriores=true;const e=historialVisible(r);
  serverRows.set(key(r),falta);const f=historialVisible(r);
  mobile.matches=false;const g=historialVisible(r),h=historialVisible(falta);
@@ -71,11 +71,31 @@ test("Móvil: solo mueve salidas completas confirmadas; PC muestra todo",()=>{
  assert.equal(checks.a,false);assert.equal(checks.b,true);assert.equal(checks.c,true);assert.equal(checks.d,false);assert.equal(checks.e,true);assert.equal(checks.f,false);assert.equal(checks.g,true);assert.equal(checks.h,true);
 });
 
+test("La salida sin máquina espera la confirmación del servidor y se puede corregir",()=>{
+ const ctx=vm.createContext({Intl,Date,Map,Set,console,matchMedia:()=>({matches:true})});
+ const fragment=js.slice(0,js.indexOf('$("formNota").addEventListener'));
+ const estados=vm.runInContext(fragment+`
+ const r={destino:"stgo",slotIndex:22,busNum:"",horaLlegada:"13:59",horaReal:""};
+ serverRows.set(key(r),r);
+ const visibles=[historialVisible(r)];
+ const marcado={...r,horaReal:"14:10"};
+ jobs.push(marcado);visibles.push(historialVisible(marcado));
+ serverRows.set(key(r),marcado);visibles.push(historialVisible(marcado));
+ jobs.shift();visibles.push(historialVisible(marcado));
+ anteriores=true;visibles.push(historialVisible(marcado));
+ serverRows.set(key(r),r);visibles.push(historialVisible(r));
+ anteriores=false;visibles.push(historialVisible(r));
+ mobile.matches=false;visibles.push(historialVisible(marcado));
+ visibles
+ `,ctx);
+ assert.deepEqual(Array.from(estados),[true,true,true,false,true,false,true,true]);
+});
+
 test("Todos en móvil ordena las salidas de distintos destinos por hora",()=>{
  const fragment=js.slice(0,js.indexOf('$("formNota").addEventListener'));
  const ctx=vm.createContext({Intl,Date,Map,Set,console,matchMedia:()=>({matches:true})});
  const checks=vm.runInContext(fragment+`
- const r=[{destino:"stgo",horaPlan:"13:20",slotIndex:19},{destino:"cur",horaPlan:"12:35",slotIndex:10},{destino:"scrz",horaPlan:"15:49",slotIndex:6},{destino:"stgo",horaPlan:"9:35",slotIndex:11}];
+ const r=[{destino:"stgo",horaPlan:"14:00",slotIndex:19},{destino:"cur",horaPlan:"14:10",slotIndex:10},{destino:"scrz",horaPlan:"15:49",slotIndex:6},{destino:"stgo",horaPlan:"9:35",slotIndex:11}];
  const sorted=ordenarServicios(r);
  const all=filasDelGrupo(sorted,"todos").map(x=>x.horaPlan).join(",");
  const cur=filasDelGrupo(sorted,"cur").map(x=>x.horaPlan).join(",");
@@ -83,7 +103,7 @@ test("Todos en móvil ordena las salidas de distintos destinos por hora",()=>{
  selected="";printing=true;const printAll=cronologicoMovil();printing=false;mobile.matches=false;const pc=cronologicoMovil();
  ({all,cur,mobileAll,mobileSelected,printAll,pc})
  `,ctx);
- assert.equal(checks.all,"9:35,12:35,13:20,15:49");assert.equal(checks.cur,"12:35");
+ assert.equal(checks.all,"9:35,14:00,14:10,15:49");assert.equal(checks.cur,"14:10");
  assert.equal(checks.mobileAll,true);assert.equal(checks.mobileSelected,false);assert.equal(checks.printAll,false);assert.equal(checks.pc,false);
 });
 
@@ -96,7 +116,7 @@ test("Guía PC: resumen y registros pendientes sin ocultar despachos",()=>{
  ({summary:resumenDestino(rows),pending:rows.map(pendienteRegistro),allVisible:rows.slice(0,3).every(historialVisible),pc:columnasPC()})
  `,ctx);
  assert.equal(JSON.stringify(result.summary),JSON.stringify({total:4,sinSalida:1,despachados:2,cancelados:1}));
- assert.equal(JSON.stringify(result.pending),JSON.stringify([false,true,false,false,true]));
+ assert.equal(JSON.stringify(result.pending),JSON.stringify([false,true,false,false,false]));
  assert.equal(result.allVisible,true);assert.equal(result.pc,true);
 });
 

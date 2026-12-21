@@ -13,7 +13,10 @@ const diaFMT=new Intl.DateTimeFormat("es-CL",{timeZone:TZ,day:"2-digit",month:"2
 const fechaFMT=new Intl.DateTimeFormat("es-CL",{timeZone:TZ,weekday:"long",day:"numeric",month:"long",year:"numeric"});
 let revision=null,marcaPaso="",fecha="",grupo="",rol="",offset=0,loaded=false,serverRows=new Map(),jobs=[],sending=false,paused=false,failed="",lastSync=0,online=false,epoch=0,polling=false,refreshTimer=null,sendTimer=null,selected="",filter="",search="",nota=null,schedules=[],editing=null,logout=false;
 const nodes=new Map(),sections=new Map();
-const mobile=matchMedia("(max-width:800px)");let anteriores=false,printing=false;
+// El ancho adapta la distribución. Una ventana de PC angosta sigue mostrando el día completo.
+const compactLayout=matchMedia("(max-width:800px)");
+const mobile=matchMedia("(pointer:coarse) and (hover:none) and (max-width:800px), (pointer:coarse) and (hover:none) and (max-width:1024px) and (max-height:540px)");
+let anteriores=false,printing=false;
 function cronologicoMovil(){return mobile.matches&&!selected&&!printing;}
 function columnasPC(){return !mobile.matches&&!selected&&!printing;}
 function separarPrograma(filas){
@@ -35,7 +38,7 @@ function coincideEstado(r,filtro,ahora){
  return filtro?estado(r)===filtro:!r.eliminado;
 }
 function terminalExtra(destino){return destino==="stgo"&&oficinaActual==="santiago"?"san-borja":""}
-function pendienteRegistro(r){return !r.eliminado&&!r.cancelado&&!completo(r);}
+function pendienteRegistro(r){return !r.eliminado&&!r.cancelado&&!r.horaReal;}
 function resumenDestino(rows){const activos=rows.filter(r=>!r.eliminado);return {total:activos.length,sinSalida:activos.filter(r=>!r.cancelado&&!r.horaReal).length,despachados:activos.filter(r=>!r.cancelado&&!!r.horaReal).length,cancelados:activos.filter(r=>r.cancelado).length};}
 function ordenarServicios(rows){return [...rows].sort((a,b)=>(minutes(a.horaPlan)??1440)-(minutes(b.horaPlan)??1440)||a.destino.localeCompare(b.destino)||a.slotIndex-b.slotIndex);}
 // El catálogo acepta registros anteriores. La vista habitual solo ofrece
@@ -57,7 +60,6 @@ function filasDelGrupo(all,d){
  }
  return all.filter(r=>r.destino===d);
 }
-function completo(r){return !!String(r.busNum||"").trim()&&minutes(r.horaLlegada)!==null&&minutes(r.horaReal)!==null;}
 let gpsHabilitado=false,gpsPendiente=null,gpsSnapshot=null,programacionOficial=false;
 function gpsVigente(){return !!gpsSnapshot&&gpsSnapshot.fecha===fecha&&official().getTime()-gpsSnapshot.actualizado>=-60000&&official().getTime()-gpsSnapshot.actualizado<600000;}
 function gpsKey(r){return key(r)+":"+r.horaPlan}
@@ -191,19 +193,19 @@ function gpsTexto(r,g){
  if(!parts.length)parts.push(g.gps?"Programado, sin estimación":"Programado, sin datos GPS");
  return "FlixBus · "+parts.join(" · ");
 }
-function guardadoCompleto(r){
+function salidaConfirmada(r){
+ const confirmado=serverRows.get(key(r));
+ return !!confirmado&&!confirmado.eliminado&&(!!confirmado.cancelado||minutes(confirmado.horaReal)!==null);
+}
+function enHistorial(r){
+ // Una edición local o una desconexión no deben retirar la ficha de la vista en uso.
  const k=key(r);
- if(r.eliminado||jobs.some(j=>key(j)===k))return false;
- // Un número de máquina puede guardarse por partes mientras se escribe.
- if(mobile.matches&&!anteriores&&nodes.get(k)?.row.querySelector("input:focus"))return false;
- const confirmado=serverRows.get(k);
- return !!confirmado&&(confirmado.cancelado===true||confirmado.cancelado===1||completo(confirmado));
+ if(!anteriores&&(jobs.some(j=>key(j)===k)||nodes.get(k)?.row.querySelector("input:focus")))return false;
+ return salidaConfirmada(r);
 }
 function historialVisible(r){
  if(!mobile.matches||printing||["eliminado","despachado","cancelado","extras"].includes(filter))return true;
- // Al corregir una salida anterior, conservar la ficha mientras se escribe y se guarda.
- if(anteriores&&(jobs.some(j=>key(j)===key(r))||nodes.get(key(r))?.row.querySelector("input:focus")))return true;
- return guardadoCompleto(r)===anteriores;
+ return enHistorial(r)===anteriores;
 }
 function setHistorial(valor){anteriores=valor;filter="";$("filtro").value="";search="";$("buscar").value="";render();}
 function official(){return new Date(Date.now()+offset)}
@@ -499,13 +501,23 @@ function createSection(d){
  rows.setAttribute("role","region");rows.setAttribute("aria-label",title.textContent);
  const empty=elem("p","empty");
  const sec={s,head,rows,count,empty,firstPending:null};
- const jump=button("","ir-pendiente",()=>{
+ const info=elem("div","lane-info");
+ info.append(title,count);
+ const jump=button("Ir al pendiente","ir-pendiente",()=>{
   const target=sec.firstPending;
-  if(target&&!target.hidden)rows.scrollTo({top:Math.max(0,target.offsetTop-8),behavior:"smooth"});
+  if(!target||target.hidden||!rows.contains(target))return;
+  const behavior=matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth";
+  if(rows.scrollHeight>rows.clientHeight){
+   rows.scrollTo({top:Math.max(0,target.offsetTop-8),behavior});
+   if(head.getBoundingClientRect().top<0||rows.getBoundingClientRect().top+Math.min(target.offsetHeight,rows.clientHeight)>innerHeight)
+    head.scrollIntoView({block:"start",behavior});
+  }else target.scrollIntoView({block:"nearest",behavior});
+  target.querySelector(".time").focus({preventScroll:true});
  });
- jump.append(count,svgNode("down",15));
- jump.title="Ir al primer registro pendiente";sec.jump=jump;
- head.append(title,jump);s.append(head,rows,empty);return sec;
+ jump.append(svgNode("down",16));
+ jump.setAttribute("aria-label","Ir al pendiente · "+title.textContent);
+ sec.jump=jump;
+ head.append(info,jump);s.append(head,rows,empty);return sec;
 }
 function rutaFicha(r){
  const via=r.via||[];
@@ -599,12 +611,20 @@ function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEs
  setText($("mTotal"),programados.length);setText($("mSalida"),out.length);setText($("mCancel"),cancel.length);setText($("mAtraso"),late.length);setText($("mPend"),pending);setText($("mPct"),out.length?Math.round(out.filter(r=>delay(r)!==null&&delay(r)<=5).length/out.length*100)+"%":"—");
  const paneles=destinosPanel(),otros=all.some(r=>!paneles.includes(r.destino));
  if(!sections.size){$("tablero").replaceChildren();for(const d of [...paneles,"otros","todos"]){const s=createSection(d);sections.set(d,s);$("tablero").append(s.s)}}
- const scope=all.filter(r=>!r.eliminado&&(!selected||selected===r.destino)),done=scope.filter(guardadoCompleto).length;
- setText($("porCompletar"),"Por completar ("+(scope.length-done)+")");setText($("salidasAnteriores"),"Salidas anteriores ("+done+")");$("porCompletar").setAttribute("aria-pressed",String(!anteriores));$("salidasAnteriores").setAttribute("aria-pressed",String(anteriores));
+ $("mobileHistory").hidden=!mobile.matches||printing;
+ $("mostrarDia").hidden=mobile.matches||printing||(!selected&&!search&&!filter);
+ if(mobile.matches){
+  const scope=all.filter(r=>!r.eliminado&&(!selected||selected===r.destino)),done=scope.filter(enHistorial).length;
+  setText($("porCompletar"),"Por salir ("+(scope.length-done)+")");
+  setText($("salidasAnteriores"),"Salidas anteriores ("+done+")");
+  $("porCompletar").setAttribute("aria-pressed",String(!anteriores));
+  $("salidasAnteriores").setAttribute("aria-pressed",String(anteriores));
+ }
  const valid=new Set(all.map(key));for(const [k,n] of nodes){if(!valid.has(k)){n.row.remove();nodes.delete(k)}}
  const ahoraMin=minutes(horaChile()),mezclado=cronologicoMovil();
- const esPC=columnasPC()&&paneles.length>1;
+ const esPC=columnasPC()&&!compactLayout.matches&&paneles.length>1;
  $("tablero").className=esPC?"columns":"single";
+ $("tablero").classList.toggle("dia-completo",!mobile.matches&&!printing);
  $("filtro").options[0].textContent=mobile.matches?"Todos los estados":"Todo el día";
  setText($("pendientesMovil"),pending+" por salir");
  setText($("atrasosMovil"),late.length+" con atraso");
@@ -640,20 +660,11 @@ function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEs
    setText(n.gps,gt);n.gps.hidden=!gt;
   }
   const info=resumenDestino(rows);
-  setText(sec.count,filter||search?visible+" de "+rows.length:info.sinSalida+" por salir");
-  sec.jump.disabled=!sec.firstPending||!esPC;
+  setText(sec.count,filter||search?visible+" de "+rows.length:info.sinSalida+" por salir · "+info.despachados+" despachados"+(info.cancelados?" · "+info.cancelados+" cancelados":""));
+  sec.jump.hidden=mobile.matches||printing;
+  sec.jump.disabled=!sec.firstPending;
   sec.empty.hidden=visible>0;
-  setText(sec.empty,filter||search?"No hay servicios para este filtro.":mobile.matches&&anteriores?"Sin salidas anteriores.":mobile.matches?"No hay servicios por completar.":"Sin registros de hoy.");
-  // Solo al entrar. Una marcación, propia o remota, no debe desplazar el tablero.
-  if(!sec.positioned&&esPC&&!sec.s.hidden&&sec.firstPending&&!filter&&!search){
-   sec.positioned=true;
-   requestAnimationFrame(()=>{
-    if(!sec.firstPending||sec.rows.scrollTop||sec.rows.scrollHeight<=sec.rows.clientHeight)return;
-    const previous=sec.firstPending.previousElementSibling;
-    const first=previous&&!previous.hidden&&previous.offsetHeight<sec.rows.clientHeight/2?previous:sec.firstPending;
-    sec.rows.scrollTop=Math.max(0,first.offsetTop-8);
-   });
-  }
+  setText(sec.empty,filter||search?"No hay servicios para este filtro.":mobile.matches&&anteriores?"Sin salidas anteriores.":mobile.matches?"Sin salidas pendientes.":"Sin registros de hoy.");
  }
 }
 function normalizarBusqueda(value){
@@ -734,7 +745,7 @@ $("size").addEventListener("click",()=>{
  setText($("size").querySelector(".size-caption"),large?"Letra normal":"Letra grande");
 });
 function ubicarControles(){
- if(mobile.matches){
+ if(compactLayout.matches){
   document.querySelector(".date").insertBefore($("size"),$("reloj").parentElement);
   document.querySelector(".caption").append($("filtro").parentElement);
  }else{
@@ -743,7 +754,7 @@ function ubicarControles(){
  }
 }
 ubicarControles();
-mobile.addEventListener("change",ubicarControles);
+compactLayout.addEventListener("change",()=>{ubicarControles();render()});
 $("fold").addEventListener("click",()=>{
  $("fold").setAttribute("aria-expanded",String($("fold").getAttribute("aria-expanded")!=="true"));
 });
@@ -802,7 +813,14 @@ $("formEditar").addEventListener("submit",e=>{
  }
  $("dlgEditar").close();registrar(r,changes,"Registro actualizado");
 });
-$("porCompletar").addEventListener("click",()=>setHistorial(false));$("salidasAnteriores").addEventListener("click",()=>setHistorial(true));mobile.addEventListener("change",render);
+$("porCompletar").addEventListener("click",()=>setHistorial(false));
+$("salidasAnteriores").addEventListener("click",()=>setHistorial(true));
+mobile.addEventListener("change",()=>setHistorial(false));
+$("mostrarDia").addEventListener("click",()=>{
+ if(selected)$("destinos").querySelector('[data-destino=""]').click();
+ setHistorial(false);
+ for(const sec of sections.values())sec.rows.scrollTop=0;
+});
 window.addEventListener("beforeprint",()=>{printing=true;if(loaded)render()});window.addEventListener("afterprint",()=>{printing=false;if(loaded)render()});
 $("destinos").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;selected=b.dataset.destino;for(const el of $("destinos").querySelectorAll("button"))el.setAttribute("aria-pressed",String(el===b));render()});
 $("buscar").addEventListener("input",e=>{search=e.target.value.trim().toLowerCase();render()});$("filtro").addEventListener("change",e=>{filter=e.target.value;if(mobile.matches)anteriores=filter==="cancelado"||filter==="despachado";render()});

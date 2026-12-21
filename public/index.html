@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#304f38">
 <title>Control de buses | FlixBus</title>
-<link rel="stylesheet" href="/css/tablero.css?v=3-turnos-1">
-<script src="/js/tablero.js?v=3-turnos-1" defer></script>
+<link rel="stylesheet" href="/css/tablero.css?v=3-turnos-2">
+<script src="/js/tablero.js?v=3-turnos-2" defer></script>
 </head>
 <body>
 <header class="top">
@@ -73,8 +73,9 @@
    </div>
    <button class="extra" id="extra"><span data-icon="plus"></span>Bus extra</button>
   </div>
-  <div id="mobileHistory" role="group" aria-label="Servicios del día">
-   <button id="porCompletar" aria-pressed="true">Por completar</button>
+  <button id="mostrarDia" class="light no-print" hidden>Quitar filtros y ver todo el día</button>
+  <div id="mobileHistory" hidden role="group" aria-label="Servicios del día">
+   <button id="porCompletar" aria-pressed="true">Por salir</button>
    <button id="salidasAnteriores" aria-pressed="false">Salidas anteriores</button>
   </div>
   <div class="source"><span id="gpsEstado" role="status" hidden></span><button id="cambiarOrigen" hidden></button></div>
