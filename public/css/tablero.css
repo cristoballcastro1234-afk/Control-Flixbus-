@@ -111,6 +111,17 @@ h3{font-size:19px;letter-spacing:-.42px;font-weight:665;gap:7px}
 .time span svg{stroke-width:2.25}
 .route{font-size:13.5px;font-weight:545;color:#3a4e40;line-height:1.4}
 .route strong{display:block;font-size:16px;font-weight:665;letter-spacing:-.25px;color:#273e2f}
+.ruta-intermedia{display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;font-size:14px;line-height:1.25}
+.ruta-tipo,.ruta-terminal{display:inline-flex;align-items:center;gap:4px;font-weight:750;white-space:nowrap}
+.ruta-tipo svg{stroke-width:2.4}
+.ruta-tipo.directo{color:#16532e}
+.ruta-tipo.indirecto{color:#853707}
+.ruta-terminal{padding:3px 7px;border-radius:5px;font-size:.96em}
+.ruta-terminal.sur{color:#173e5c;background:#d3e6f4;box-shadow:inset 0 0 0 1px #a6c4db}
+.ruta-terminal.san-borja{color:white;background:#633f7c}
+.ruta-paradas{flex-basis:100%;font-size:.94em;font-weight:580;color:#34483a;line-height:1.35}
+.large .ruta-intermedia{font-size:17px}
+#viajeRuta{margin:12px 0;font-size:16px}
 .signal,.badge{font-size:12.5px;gap:5px;font-weight:620;line-height:1.2;padding:7px 9px;background:var(--tag);color:var(--text);border-radius:8px;max-width:139px}
 .last{margin:12px 0 0;background:color-mix(in srgb,var(--surface),#506751 8%);padding:5px 9px 5px 11px;border-radius:9px;gap:6px}
 .prev{justify-content:start;gap:9px;font-weight:480;font-size:13px;line-height:1.42;min-width:0;min-height:44px;flex:1}
@@ -500,7 +511,7 @@ dialog .option{min-height:46px}
 dialog p,.activity-item time,.marca-maquina{font-size:14px;color:var(--sub);line-height:1.5;overflow-wrap:anywhere}
 dialog label{font-size:14px;font-weight:585}
 dialog label :is(input,textarea,select){margin-top:5px}
-#viajeAviso:not(:empty),#viajeSigue:not(:empty){padding:10px;background:#dce7d4;border-radius:8px;margin:9px 0}
+#viajeAviso:not(:empty){padding:10px;background:#dce7d4;border-radius:8px;margin:9px 0}
 .lista-marcas{list-style:none;padding:0;display:grid;gap:10px;margin:14px 0}
 .marca-terminal,.aviso-viaje,.activity-item,.schedule-form,.schedule-item{border-radius:11px;background:#f2f5e9;border:1px solid var(--line);padding:13px}
 .marca-local{background:#d8e9cb;border-color:#9cba8c}
@@ -583,7 +594,23 @@ summary{cursor:pointer;font-weight:600;line-height:1.5}
  .single .confirmed{font-size:12px}
  .caption .state-select select{font-size:12px}
 }
+@container(max-width:365px){
+ .fila .first:has(.ruta-intermedia:not([hidden])){row-gap:5px}
+ .fila .route:has(.ruta-intermedia:not([hidden])){display:contents}
+ .fila .ruta-intermedia{grid-column:1/-1;grid-row:2}
+ .fila .first :is(.signal,.open){grid-column:-2/-1;justify-self:end}
+ .fila .extra-label{grid-column:1/-1;order:1}
+}
+@media(max-width:800px){
+ .fila .route:has(.destino-fila:not([hidden])){display:contents}
+ .fila .ruta-intermedia,.fila .extra-label{grid-column:1/-1}
+ .fila .extra-label{order:1}
+ .fila .ruta-intermedia{grid-row:2}
+ .fila .first:has(.ruta-intermedia:not([hidden])){row-gap:5px}
+ .large .fila .first :is(.signal,.open){justify-self:stretch}
+}
 @media print{
+ .ruta-intermedia .ruta-terminal{color:#222;background:transparent;border:1px solid;box-shadow:none}
  .tools,.no-print,button:not(.metric):not(.time),.filters,#mobileHistory,.summary #fold,.lower,#conexion,.under,.marks,.box,.last,dialog,#snack,.saving-mark{display:none!important}
  .summary #totals{display:grid!important}
  .stack,.lane,.single,.single .active{display:block!important;max-height:none;overflow:visible}

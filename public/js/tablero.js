@@ -120,8 +120,8 @@ function actualizarViaje(r){
  const dlg=$("dlgRecorrido");
  if(!r){if(dlg?.open)dlg.close();viajeAbierto=null;return}
  const oficina=$("oficinaNombre").textContent;
- const destino=r.destino==="stgo"&&r.terminal?TERMINALES[r.terminal]:DEST[r.destino];
- setText($("viajeTitulo"),r.horaPlan+" · "+oficina+" → "+destino);
+ setText($("viajeTitulo"),r.horaPlan+" · "+oficina+" → "+DEST[r.destino]);
+ pintarRuta($("viajeRuta"),r);
  const anteriores=r.oficial?r.pasos||[]:[];
  const lista=$("viajeMarcas");
  lista.replaceChildren(...anteriores.map(p=>tarjetaPaso(p)));
@@ -135,22 +135,33 @@ function actualizarViaje(r){
  const estado=jobs.some(j=>key(j)===key(r))?"Sin guardar":r.eliminado?"Retirado":r.cancelado?"Cancelado":"";
  lista.append(tarjetaPaso({oficina:oficina+" · Aquí",busNum:r.busNum,horaLlegada:r.horaLlegada,
   programada:r.horaPlan,real:r.horaReal,minutos:delay(r),estado},true));
- const via=r.via||[];
- setText($("viajeSigue"),oficinaActual==="curico"&&r.destino==="stgo"
-  ?tipoServicio(r)+" · Destino final en Santiago · "+destino
-  :"Continúa hacia "+[...via,destino].join(" → "));
- $("viajeSigue").hidden=!r.oficial||r.cancelado||r.eliminado;
 }
-function tipoServicio(r){
- if(oficinaActual==="curico"&&r.destino==="stgo"&&r.oficial){
-  // El itinerario ya viene en orden desde FlixBus, incluso sin posición en vivo.
-  if(r.via?.length)return "Por "+r.via.join(" → ");
-  if(r.tipo==="indirecto")return "Indirecto · Paradas sin confirmar";
-  return r.tipo==="directo"?"Directo":"Recorrido sin confirmar";
+function datosRuta(r){
+ // Las paradas conocidas vienen en orden. Una lista vacía por sí sola
+ // no confirma un servicio directo, ni identifica el terminal de llegada.
+ const via=r.via||[];
+ const tipo=via.length?"indirecto":["directo","indirecto"].includes(r.tipo)?r.tipo:"";
+ const terminal=r.destino==="stgo"&&["sur","san-borja"].includes(r.terminal)?r.terminal:"";
+ let detalle="";
+ if(via.length)detalle="Vía "+via.join(" → ");
+ else if(tipo==="indirecto")detalle="Paradas sin confirmar";
+ if(r.destino==="stgo"&&!terminal)detalle=[detalle,"Terminal sin confirmar"].filter(Boolean).join(" · ");
+ return {tipo,terminal,detalle};
+}
+function pintarRuta(el,r){
+ const {tipo,terminal,detalle}=datosRuta(r);
+ const firma=tipo+"|"+terminal+"|"+detalle;
+ if(el.dataset.ruta===firma)return;
+ el.dataset.ruta=firma;
+ el.replaceChildren();
+ el.hidden=!tipo&&!terminal&&!detalle;
+ if(tipo){
+  const etiqueta=elem("span","ruta-tipo "+tipo,TIPOS[tipo]);
+  etiqueta.prepend(svgNode(tipo==="directo"?"arrow":"route",16));
+  el.append(etiqueta);
  }
- if(r.destino==="stgo"&&r.via?.length)return "Indirecto · "+r.via.join(" → ");
- if(!r.oficial&&r.tipo==="indirecto"&&oficinaActual==="sanfernando")return "Indirecto · Terminal de Rancagua";
- return TIPOS[r.tipo]||"—";
+ if(terminal)el.append(elem("span","ruta-terminal "+terminal,TERMINALES[terminal]));
+ if(detalle)el.append(elem("span","ruta-paradas",detalle));
 }
 function mostrarLlegadas(llegadas){
  const panel=$("verLlegadas"),lista=$("listaLlegadas");
@@ -519,11 +530,6 @@ function createSection(d){
  sec.jump=jump;
  head.append(info,jump);s.append(head,rows,empty);return sec;
 }
-function rutaFicha(r){
- const via=r.via||[];
- const tipo=r.destino==="stgo"?tipoServicio(r):via.length?"Pasa por "+via.join(" → "):"";
- return [tipo==="—"?"":tipo,TERMINALES[r.terminal]&&r.destino==="stgo"?TERMINALES[r.terminal]:""].filter(Boolean).join(" · ");
-}
 function updateRow(n,r,first,isNext){
  const k=key(r),ref=r.horaPlan+" a "+DEST[r.destino];
  const queued=jobs.some(j=>key(j)===k);
@@ -546,7 +552,7 @@ function updateRow(n,r,first,isNext){
  n.row.dataset.status=st;n.row.setAttribute("aria-label",ref);
  setText(n.hour,r.horaPlan);n.ver.setAttribute("aria-label","Ver viaje de las "+ref);
  n.destination.hidden=!(cronologicoMovil()&&!selected||n.row.closest('[data-destino="otros"]'));
- setText(n.path,rutaFicha(r));
+ pintarRuta(n.path,r);
  const extra=r.simultanea?"Simultánea "+r.simultanea:r.manual?"Fuera de programación":"";
  n.extra.hidden=!extra;setText(n.extra,extra);
  setText(n.tag,label);n.signal.hidden=!active;
@@ -671,8 +677,10 @@ function normalizarBusqueda(value){
  return value.normalize("NFD").replace(/[\u0300-\u036f:\s]/g,"").toLowerCase();
 }
 function buscarRegistro(r){
- const q=normalizarBusqueda(search);
- return [DEST[r.destino],r.horaPlan,r.busNum,rutaFicha(r),...(r.pasos||[]).map(p=>p.busNum)]
+ const q=normalizarBusqueda(search).replace(/borjas$/,"borja");
+ const {tipo,terminal,detalle}=datosRuta(r);
+ if(q==="directo"||q==="indirecto")return tipo===q;
+ return [DEST[r.destino],r.horaPlan,r.busNum,tipo,terminal&&TERMINALES[terminal],detalle,...(r.pasos||[]).map(p=>p.busNum)]
   .some(value=>normalizarBusqueda(value||"").includes(q));
 }
 function abrirOpciones(k){

@@ -4,8 +4,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#304f38">
 <title>Control de buses | FlixBus</title>
-<link rel="stylesheet" href="/css/tablero.css?v=3-turnos-2">
-<script src="/js/tablero.js?v=3-turnos-2" defer></script>
+<link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico?v=flix-1">
+<link rel="stylesheet" href="/css/tablero.css?v=3-rutas-1">
+<script src="/js/tablero.js?v=3-rutas-1" defer></script>
 </head>
 <body>
 <header class="top">
@@ -57,7 +58,7 @@
   </div>
   <div class="filters">
    <div id="destinos" role="group" aria-label="Destino"></div>
-   <div class="field-search"><span data-icon="search"></span><input id="buscar" type="search" placeholder="Buscar hora o máquina" aria-label="Buscar hora o máquina" autocomplete="off"></div>
+   <div class="field-search"><span data-icon="search"></span><input id="buscar" type="search" placeholder="Hora, máquina o ruta" aria-label="Buscar por hora, máquina, recorrido o terminal" autocomplete="off"></div>
    <div class="state-select">
     <select id="filtro" aria-label="Filtrar por estado">
      <option value="">Todo el día</option>
@@ -130,10 +131,10 @@
   <div><div class="eyebrow">MARCACIONES DEL VIAJE</div><h2 id="viajeTitulo"></h2></div>
   <button type="button" data-close="dlgRecorrido" class="close" aria-label="Cerrar marcaciones" autofocus>×</button>
  </div>
+ <p id="viajeRuta" class="ruta-intermedia" hidden></p>
  <p class="viaje-explica">El atraso se calcula en cada terminal según su propia hora programada.</p>
  <p id="viajeAviso" role="status" hidden></p>
  <ol id="viajeMarcas" class="lista-marcas"></ol>
- <p id="viajeSigue" hidden></p>
  <button type="button" data-close="dlgRecorrido" class="primary volver-tablero">Volver al tablero</button>
 </dialog>
 <dialog id="dlgExtra"><form id="formExtra"><div class="dialog-head"><div><div class="eyebrow">SERVICIO DEL DÍA</div><h2>Agregar bus extra</h2></div><button type="button" data-close="dlgExtra" class="close" aria-label="Cerrar">×</button></div><label>Destino<select name="destino" required><option value="stgo">Santiago</option><option value="cur">Curicó</option><option value="scrz">Santa Cruz</option></select></label><label>Hora programada<input name="horaPlan" type="time" required></label><p class="hint">Solo se agrega al día actual.</p><div class="dialog-actions"><button type="button" data-close="dlgExtra" class="secondary">Volver</button><button class="primary">Agregar servicio</button></div></form></dialog>

@@ -40,6 +40,7 @@ before(async()=>{
   {...runtime,name:"pages",scriptPath:".wrangler/piloto/index.js",d1Databases:["DB",...Object.values(nombres)],
    serviceBindings:{ASSETS:req=>{
     const path=new URL(req.url).pathname;
+    if(path==="/favicon.ico")return new Response(readFileSync("public/favicon.ico"),{headers:{"content-type":"image/x-icon"}});
     const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/css/tablero.css":path,"/css/inter.woff":path}[path];
     if(!file)return new Response("",{status:404});
     const type=file.endsWith(".woff")?"font/woff":file.endsWith(".html")?"text/html":file.endsWith(".js")?"text/javascript":"text/css";
@@ -87,6 +88,13 @@ test("La página principal no autoriza dominios ajenos ni vistas previas",async(
  }
  const r=await mf.dispatchFetch("https://control-flixbus.pages.dev/api/salud");
  assert.equal(r.status,200);assert.equal((await r.json()).version,3);
+});
+test("El ícono de FlixBus está disponible antes de iniciar sesión",async()=>{
+ const r=await mf.dispatchFetch(origen+"/favicon.ico?v=flix-1",{redirect:"manual"});
+ assert.equal(r.status,200);
+ assert.deepEqual([...new Uint8Array(await r.arrayBuffer()).slice(0,6)],[0,0,1,0,2,0]);
+ for(const file of ["login","index","usuarios"])
+  assert.match(readFileSync("public/"+file+".html","utf8"),/rel="icon"[^>]+href="\/favicon\.ico\?v=flix-1"/);
 });
 test("Pages compilado y cinco D1 aisladas, incluso ante una identidad intercambiada",async()=>{
  for(const office of Object.keys(nombres)){
@@ -205,6 +213,11 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
    page.setDefaultTimeout(10000);
    page.on("pageerror",e=>errors.push(e.message));
    await page.goto(base+"/login");
+   await page.evaluate(async()=>{
+    const img=new Image();
+    img.src=document.querySelector('link[rel="icon"]').href;
+    await img.decode();
+   });
    await page.fill("#usuario","admin");
    await page.fill("#password",password);
    await page.click("#boton");
@@ -212,6 +225,12 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
    return page;
   }));
   const [pc,movil]=pages;
+  for(const page of pages){
+   await page.locator(".ruta-terminal.san-borja").first().waitFor({state:"visible"});
+   assert.equal(await page.locator(".ruta-terminal.sur").first().innerText(),"Terminal Sur");
+   assert.equal(await page.locator(".ruta-tipo.directo").first().innerText(),"Directo");
+   assert.equal(await page.locator(".ruta-tipo.indirecto").first().innerText(),"Indirecto");
+  }
   const horas=await movil.locator(".fila:visible .hora").allTextContents();
   assert.deepEqual(horas,[...horas].sort());
   assert.ok(new Set(await movil.locator(".fila:visible").evaluateAll(rs=>rs.map(r=>r.dataset.destino))).size>1);
