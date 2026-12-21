@@ -2,54 +2,128 @@
 <html lang="es-CL">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#17251c">
+<meta name="theme-color" content="#304f38">
 <title>Control de buses | FlixBus</title>
-<link rel="stylesheet" href="/css/tablero.css?v=3-curico-rutas-1">
-<script src="/js/tablero.js?v=3-curico-rutas-1" defer></script>
+<link rel="stylesheet" href="/css/tablero.css?v=3-turnos-1">
+<script src="/js/tablero.js?v=3-turnos-1" defer></script>
 </head>
 <body>
 <header class="top">
- <div class="top-inner">
-  <div class="brand"><span class="brand-mark" aria-hidden="true">▰</span><div><strong>FLIXBUS</strong><small>Control de operaciones</small></div></div>
-  <div class="account"><span id="usuario"></span><a href="/usuarios">Mi cuenta</a><button id="salir" class="ghost">Salir</button></div>
+ <div class="wrap navbar">
+  <div class="identity"><span class="mark" data-icon="bus"></span><div class="brand">FLIXBUS<small>Control de operaciones</small></div></div>
+  <div class="tools">
+   <button id="size" aria-pressed="false"><span class="aa" aria-hidden="true">Aa</span><span class="size-caption">Letra grande</span></button>
+   <button id="actividad" data-do="activity"><span data-icon="history"></span>Actividad de hoy</button>
+   <button id="horarios" hidden>Horarios de respaldo</button>
+   <button id="imprimir" data-do="print"><span data-icon="print"></span>Imprimir</button>
+   <button id="aprender" class="teach"><span data-icon="help"></span>Cómo marcar</button>
+   <button id="cuenta" aria-haspopup="dialog"><span data-icon="menu"></span>Menú</button>
+  </div>
  </div>
 </header>
-<main>
+<main class="wrap">
  <div class="intro">
-  <div><div class="eyebrow">OPERACIONES DIARIAS</div><h1>Salidas desde <span id="oficinaNombre">…</span></h1><label class="no-print" id="etiquetaOficina" hidden>Oficina de origen <select id="oficinaSelect" hidden></select></label><p id="fecha">Consultando fecha oficial de Chile…</p></div>
-  <div class="toolbar no-print"><span id="gpsEnlaces" hidden></span><button id="actividad" class="secondary">Actividad de hoy</button><button id="horarios" class="secondary" hidden>Horarios de respaldo</button><button id="imprimir" class="primary">Imprimir / PDF</button></div>
+  <div class="station-box">
+   <h1>Salidas desde <span id="oficinaNombre">…</span></h1>
+   <label class="light no-print" id="etiquetaOficina" hidden>Cambiar oficina<span data-icon="down"></span><select id="oficinaSelect" aria-label="Cambiar oficina" hidden></select></label>
+  </div>
+  <div class="date"><span class="longdate"><span data-icon="calendar"></span><span id="fecha"></span></span><span class="shortdate" id="fechaCorta"></span><strong><span data-icon="clock"></span><span id="reloj"></span></strong></div>
  </div>
- <section class="connection no-print" id="conexion" role="status" aria-live="polite"><span id="estadoConexion">Conectando con el servidor…</span><div><button id="reintentar" class="link-button" hidden>Reintentar</button><button id="descartar" class="link-button danger-text" hidden>Descartar pendientes</button></div></section>
- <div class="ruta-dia"><strong id="rutaActual">Salidas de hoy</strong><span id="fuenteDia"></span><button id="cambiarOrigen" class="link-button no-print" type="button" hidden></button></div>
- <section class="metrics" aria-label="Indicadores de los servicios programados de hoy">
- <article><span>Programados</span><strong id="mTotal">—</strong><small id="tipoPrograma">Servicios de hoy</small></article>
- <article><span>Despachados</span><strong id="mSalida">—</strong><small>Con salida registrada</small></article>
- <article><span>Pendientes</span><strong id="mPend">—</strong><small>Por salir</small></article>
- <article class="metric-alert"><span>Atrasados activos</span><strong id="mAtraso">—</strong><small>Más de 5 minutos</small></article>
- <article><span>Cancelados</span><strong id="mCancel">—</strong><small>Servicios suspendidos</small></article>
- <article><span>Puntualidad</span><strong id="mPct">—</strong><small>Salidas hasta +5 min</small></article>
- </section>
- <p id="otrasFilas" class="otras-filas" hidden></p>
- <section class="workspace">
-  <div class="section-heading"><div><h2>Tablero del día</h2><p>Toca un horario para ver las marcaciones del viaje. Los cambios se guardan automáticamente.</p></div><span id="reloj" class="clock"></span></div>
-  <div class="filters no-print">
-   <div class="tabs" id="destinos" role="group" aria-label="Filtrar por destino"><button data-destino="" aria-pressed="true">Todos</button></div>
-   <div class="filter-right"><label><span class="sr-only">Buscar horario o bus</span><input id="buscar" type="search" placeholder="Buscar horario o N° de bus"></label><label><span class="sr-only">Filtrar estado</span><select id="filtro"><option value="">Todos los estados</option><option value="proximas">Desde ahora · horario programado</option><option value="extras">Extras y registros aparte</option><option value="pendiente">Pendientes</option><option value="atrasado">Atrasados activos</option><option value="despachado">Despachados</option><option value="cancelado">Cancelados</option><option value="eliminado">Eliminados de hoy</option></select></label><button id="extra" class="primary">+ Bus extra</button></div>
+ <div class="summary">
+  <button id="fold" aria-expanded="false" aria-controls="totals">
+   <span><span data-icon="clock"></span><span id="pendientesMovil"></span></span>
+   <span><span data-icon="late"></span><span id="atrasosMovil"></span></span>
+   <span>Resumen <span data-icon="down"></span></span>
+  </button>
+  <section id="totals" aria-label="Resumen del día">
+   <button class="metric" data-filter=""><span class="symbol" data-icon="bus"></span>Programados<b id="mTotal">—</b></button>
+   <button class="metric" data-filter="despachado"><span class="symbol" data-icon="done"></span>Despachados<b id="mSalida">—</b></button>
+   <button class="metric" data-filter="pendiente"><span class="symbol" data-icon="clock"></span>Por salir<b id="mPend">—</b></button>
+   <button class="metric late" data-filter="atrasado" title="Más de 5 minutos"><span class="symbol" data-icon="late"></span>Con atraso<b id="mAtraso">—</b></button>
+   <button class="metric" data-filter="cancelado"><span class="symbol" data-icon="cancel"></span>Cancelados<b id="mCancel">—</b></button>
+   <button class="metric" id="puntualidad"><span class="symbol" data-icon="frequency"></span>Puntualidad<b id="mPct">—</b></button>
+  </section>
+ </div>
+ <p id="otrasFilas" hidden></p>
+ <section id="board" aria-labelledby="today">
+  <div class="caption">
+   <h2 id="today">Tablero del día</h2>
+   <div id="conexion" role="status" aria-live="polite">
+    <span data-icon="done"></span><span id="estadoConexion">Conectando…</span>
+    <button id="reintentar" hidden>Reintentar</button><button id="descartar" class="danger-text" hidden>Descartar pendientes</button>
+   </div>
+   <span id="gpsEnlaces" hidden></span>
+   <button class="incoming" id="verLlegadas" hidden><span data-icon="route"></span><span id="resumenLlegadas"></span><span data-icon="right"></span></button>
   </div>
-  <div class="mobile-history no-print" id="mobileHistory" role="group" aria-label="Servicios del día">
-   <button id="porCompletar" class="secondary" aria-pressed="true" type="button">Por completar</button>
-   <button id="salidasAnteriores" class="secondary" aria-pressed="false" type="button">Salidas anteriores</button>
+  <div class="filters">
+   <div id="destinos" role="group" aria-label="Destino"></div>
+   <div class="field-search"><span data-icon="search"></span><input id="buscar" type="search" placeholder="Buscar hora o máquina" aria-label="Buscar hora o máquina" autocomplete="off"></div>
+   <div class="state-select">
+    <select id="filtro" aria-label="Filtrar por estado">
+     <option value="">Todo el día</option>
+     <option value="proximas">Desde ahora</option>
+     <option value="pendiente">Por salir</option>
+     <option value="despachado">Despachados</option>
+     <option value="atrasado">Atrasados</option>
+     <option value="cancelado">Cancelados</option>
+     <option value="extras">Extras y otros</option>
+     <option value="eliminado">Retirados</option>
+    </select>
+    <span data-icon="down"></span>
+   </div>
+   <button class="extra" id="extra"><span data-icon="plus"></span>Bus extra</button>
   </div>
-  <p id="gpsEstado" role="status" class="gps-estado no-print" hidden></p>
-  <details id="avisosLlegada" class="no-print" hidden>
-   <summary id="resumenLlegadas">Buses despachados hacia esta oficina</summary>
-   <p>Toca un viaje para ver sus marcaciones. Estos avisos no suman salidas a tu oficina.</p>
-   <div id="listaLlegadas"></div>
-  </details>
-  <div id="tablero" aria-busy="true"><div class="empty">Cargando servicios…</div></div>
+  <div id="mobileHistory" role="group" aria-label="Servicios del día">
+   <button id="porCompletar" aria-pressed="true">Por completar</button>
+   <button id="salidasAnteriores" aria-pressed="false">Salidas anteriores</button>
+  </div>
+  <div class="source"><span id="gpsEstado" role="status" hidden></span><button id="cambiarOrigen" hidden></button></div>
+  <div id="tablero" aria-busy="true"><p class="empty">Cargando servicios…</p></div>
+  <div class="lower">
+   <button id="expand" aria-pressed="false"><span data-icon="list"></span><span id="expandText">Abrir todas las fichas</span></button>
+   <button id="recover" hidden><span data-icon="reset"></span>Deshacer último cambio</button>
+  </div>
  </section>
- <footer>Control operativo · Hora oficial de Chile · Los registros operativos y su actividad se eliminan al cambiar de día.</footer>
+ <footer>Hora oficial de Chile · Los registros operativos y su actividad se eliminan al cambiar de día.</footer>
 </main>
+<div id="snack" role="status" aria-live="polite" hidden>
+ <span data-icon="info"></span><span id="mensaje"></span>
+ <button id="undo" hidden>Deshacer</button><button id="cerrarAviso" aria-label="Cerrar aviso"><span data-icon="x"></span></button>
+</div>
+<dialog id="dlgCuenta" aria-labelledby="usuario">
+ <div class="dialog-head"><h2 id="usuario">Mi cuenta</h2><button data-close="dlgCuenta" class="close" aria-label="Cerrar">×</button></div>
+ <div class="menu-items">
+  <a href="/usuarios" class="option">Mi cuenta</a>
+  <button data-target="actividad" class="option">Actividad de hoy</button>
+  <button data-target="horarios" class="option" hidden>Horarios de respaldo</button>
+  <button data-target="imprimir" class="option">Imprimir o guardar PDF</button>
+  <button id="salir" class="option danger-text">Cerrar sesión</button>
+ </div>
+</dialog>
+<dialog id="dlgLlegadas" aria-labelledby="llegadasTitulo">
+ <div class="dialog-head"><h2 id="llegadasTitulo">Buses hacia esta oficina</h2><button data-close="dlgLlegadas" class="close" aria-label="Cerrar">×</button></div>
+ <p>Estos avisos no suman salidas a tu oficina. Toca un viaje para ver sus marcaciones.</p>
+ <div id="listaLlegadas"></div>
+ <button data-close="dlgLlegadas" class="primary volver-tablero">Volver al tablero</button>
+</dialog>
+<dialog id="dlgOpciones" aria-labelledby="opcionesTitulo">
+ <div class="dialog-head"><h2 id="opcionesTitulo">Opciones del viaje</h2><button data-close="dlgOpciones" class="close" aria-label="Cerrar">×</button></div>
+ <button class="option" id="opViaje">Ver viaje</button>
+ <button class="option" id="opEditar">Corregir número y horas</button>
+ <button class="option" id="opNota">Nota del turno</button>
+ <button class="option danger-text" id="opCancelar">Cancelar servicio</button>
+ <button class="option danger-text" id="opQuitar">Retirar del tablero de hoy</button>
+</dialog>
+<dialog id="dlgEditar" aria-labelledby="editarTitulo">
+ <form id="formEditar">
+  <div class="dialog-head"><h2 id="editarTitulo">Corregir registro</h2><button type="button" data-close="dlgEditar" class="close" aria-label="Cerrar">×</button></div>
+  <label>N° de máquina<input name="busNum" inputmode="numeric" maxlength="30" autocomplete="off"></label>
+  <label>Llegada<input name="horaLlegada" type="time"></label>
+  <label>Salida real<input name="horaReal" type="time"></label>
+  <div class="dialog-actions"><button type="button" data-close="dlgEditar" class="secondary">Volver</button><button class="primary">Guardar cambios</button></div>
+ </form>
+</dialog>
+<dialog id="practica" aria-labelledby="practicaTitulo"></dialog>
 <dialog id="dlgRecorrido" aria-labelledby="viajeTitulo">
  <div class="dialog-head">
   <div><div class="eyebrow">MARCACIONES DEL VIAJE</div><h2 id="viajeTitulo"></h2></div>

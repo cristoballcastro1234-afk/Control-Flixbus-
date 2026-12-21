@@ -31,6 +31,7 @@ function coincideEstado(r,filtro,ahora){
   const hora=minutes(r.horaPlan);
   return !r.manual&&!r.eliminado&&!r.cancelado&&!r.horaReal&&hora!==null&&hora>=ahora;
  }
+ if(filtro==="pendiente")return !r.eliminado&&!r.cancelado&&!r.horaReal;
  return filtro?estado(r)===filtro:!r.eliminado;
 }
 function terminalExtra(destino){return destino==="stgo"&&oficinaActual==="santiago"?"san-borja":""}
@@ -150,9 +151,10 @@ function tipoServicio(r){
  return TIPOS[r.tipo]||"—";
 }
 function mostrarLlegadas(llegadas){
- const panel=$("avisosLlegada"),lista=$("listaLlegadas");
+ const panel=$("verLlegadas"),lista=$("listaLlegadas");
  if(!panel||!lista)return;
  panel.hidden=!llegadas.length;
+ if(!llegadas.length&&$("dlgLlegadas").open)$("dlgLlegadas").close();
  setText($("resumenLlegadas"),"Buses hacia esta oficina ("+llegadas.length+")");
  // Conservar las tarjetas abiertas si se actualiza la misma lista de viajes.
  const abiertos=new Set(Array.from(lista.querySelectorAll("details[open]"),el=>el.dataset.referencia));
@@ -189,8 +191,20 @@ function gpsTexto(r,g){
  if(!parts.length)parts.push(g.gps?"Programado, sin estimación":"Programado, sin datos GPS");
  return "FlixBus · "+parts.join(" · ");
 }
-function guardadoCompleto(r){const confirmado=serverRows.get(key(r));return !r.eliminado&&!!confirmado&&(confirmado.cancelado===true||confirmado.cancelado===1||completo(confirmado));}
-function historialVisible(r){return !mobile.matches||["eliminado","despachado","cancelado","extras"].includes(filter)||guardadoCompleto(r)===anteriores;}
+function guardadoCompleto(r){
+ const k=key(r);
+ if(r.eliminado||jobs.some(j=>key(j)===k))return false;
+ // Un número de máquina puede guardarse por partes mientras se escribe.
+ if(mobile.matches&&!anteriores&&nodes.get(k)?.row.querySelector("input:focus"))return false;
+ const confirmado=serverRows.get(k);
+ return !!confirmado&&(confirmado.cancelado===true||confirmado.cancelado===1||completo(confirmado));
+}
+function historialVisible(r){
+ if(!mobile.matches||printing||["eliminado","despachado","cancelado","extras"].includes(filter))return true;
+ // Al corregir una salida anterior, conservar la ficha mientras se escribe y se guarda.
+ if(anteriores&&(jobs.some(j=>key(j)===key(r))||nodes.get(key(r))?.row.querySelector("input:focus")))return true;
+ return guardadoCompleto(r)===anteriores;
+}
 function setHistorial(valor){anteriores=valor;filter="";$("filtro").value="";search="";$("buscar").value="";render();}
 function official(){return new Date(Date.now()+offset)}
 function fechaChile(d){let p=diaFMT.formatToParts(d);const get=t=>p.find(x=>x.type===t)?.value;return get("day")+"-"+get("month")+"-"+get("year")}
@@ -205,7 +219,7 @@ function currentRows(){const rows=new Map([...serverRows].map(([k,v])=>[k,{...v}
 function authLost(){logout=true;stopRealtime();jobs=[];serverRows.clear();clearTimeout(sendTimer);location.replace("/login")}
 async function api(url,body){const resp=await fetch(officeURL(url),{cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});if(resp.status===401){authLost();throw Object.assign(new Error("Sesión vencida"),{status:401})}let data;try{data=await resp.json()}catch{throw Object.assign(new Error("Respuesta inválida del servidor"),{status:resp.status||500})}if(!resp.ok)throw Object.assign(new Error(data.error||"No se pudo completar la operación"),{status:resp.status,conflicto:data.conflicto});return data}
 function conexion(){const el=$("conexion"),s=$("estadoConexion");let msg,state;if(!loaded){state=failed?"error":"loading";msg=failed||"Conectando con el servidor…"}else if(failed){state="error";msg=(jobs.length?"Cambios sin guardar ("+jobs.length+"). ":"")+failed}else if(jobs.length){state="pending";msg=(sending?"Guardando":"Pendientes de guardar")+" · "+jobs.length+(online?"":" · Sin conexión")}else if(!online){state="error";msg="Sin conexión · mostrando los últimos datos del día"}else{state="ok";msg=(wsConnected?"En tiempo real":"En línea · respaldo periódico")+" · actualizado "+horaChile(new Date(lastSync))}el.dataset.state=state;setText(s,msg);$("reintentar").hidden=!failed&&!jobs.length&&online;$("descartar").hidden=!jobs.length||sending}
-function clearDay(next){if(fecha===next)return;const had=jobs.length>0;fecha=next;revision=null;marcaPaso="";avisosParciales=false;actualizarViaje(null);mostrarLlegadas([]);anteriores=false;gpsPendiente=null;gpsSnapshot=null;programacionOficial=false;serverRows.clear();jobs=[];paused=false;conflicto=false;const aviso=failed.startsWith("Cambió el día")?failed:"";failed=aviso;epoch++;nodes.clear();sections.clear();$("tablero").replaceChildren();if($("dlgActividad").open){$("listaActividad").textContent="El día ha cambiado. Actualiza para ver la actividad de hoy."}if($("dlgNota").open)$("dlgNota").close();if($("dlgExtra").open)$("dlgExtra").close();if(had){failed="Cambió el día. Los cambios pendientes del día anterior se descartaron por la política de privacidad.";}}
+function clearDay(next){if(fecha===next)return;const had=jobs.length>0;fecha=next;revision=null;marcaPaso="";avisosParciales=false;actualizarViaje(null);mostrarLlegadas([]);anteriores=false;gpsPendiente=null;gpsSnapshot=null;programacionOficial=false;serverRows.clear();jobs=[];paused=false;conflicto=false;const aviso=failed.startsWith("Cambió el día")?failed:"";failed=aviso;epoch++;nodes.clear();sections.clear();expandedKeys.clear();resetUndo();editSnapshot=null;for(const id of ["dlgEditar","dlgOpciones"])if($(id).open)$(id).close();$("tablero").replaceChildren();if($("dlgActividad").open){$("listaActividad").textContent="El día ha cambiado. Actualiza para ver la actividad de hoy."}if($("dlgNota").open)$("dlgNota").close();if($("dlgExtra").open)$("dlgExtra").close();if(had){failed="Cambió el día. Los cambios pendientes del día anterior se descartaron por la política de privacidad.";}}
 async function refresh(){if(polling||logout)return;polling=true;const startEpoch=epoch;try{const query=loaded&&fecha&&revision!==null?"?fecha="+encodeURIComponent(fecha)+"&revision="+encodeURIComponent(revision)+"&paso="+encodeURIComponent(marcaPaso)+"&version=3.3":"?version=3.3";const d=await api("/api/turnos"+query);if(!d.fecha||!Number.isFinite(d.now)||!Number.isSafeInteger(d.revision)||(!Array.isArray(d.rows)&&!(d.sinCambios===true&&loaded&&d.fecha===fecha&&d.revision===revision)))throw Error("Datos del servidor inválidos");if(!oficinaActual)configureOffice(d);
  if(usuarioActual!==d.usuario||oficinaActual!==d.oficina){authLost();return}
  realtime=d.realtime===true;
@@ -238,7 +252,7 @@ function configureOffice(d){
  const gps=$("gpsEnlaces");gps.replaceChildren();
  for(const e of (Array.isArray(d.estaciones)?d.estaciones:[])){
   if(!e||typeof e.id!=="string"||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(e.id)||typeof e.nombre!=="string")continue;
-  const a=elem("a","secondary gps-directo","GPS oficial · Salidas desde "+e.nombre+" ↗");
+  const a=elem("a","gps-directo","GPS oficial ↗");a.title="Salidas desde "+e.nombre;
   a.href="https://www.flixbus.cl/track/station/"+e.id+"/departures";a.target="_blank";a.rel="noopener noreferrer";gps.append(a);
  }
  gps.hidden=!gps.childElementCount;
@@ -278,23 +292,288 @@ function queueEdit(r,cambios){if(!loaded||!fecha)return;ensureDay();if(!loaded||
 function startPump(ms=0){if(paused||sending||!jobs.length||logout)return;clearTimeout(sendTimer);sendTimer=setTimeout(pump,ms)}
 async function pump(){if(sending||paused||!jobs.length||logout)return;ensureDay();if(!jobs.length)return;const j=jobs[0];sending=true;conexion();try{await api("/api/turnos",j);if(j.fecha!==fecha||jobs[0]!==j)return;const k=j.destino+":"+j.slotIndex;if(j.accion==="agregar"){if(!serverRows.has(k))serverRows.set(k,{destino:j.destino,slotIndex:j.slotIndex,horaPlan:j.horaPlan,busNum:"",horaLlegada:"",horaReal:"",tipo:"",terminal:terminalExtra(j.destino),cancelado:false,eliminado:false,motivo:"",observacion:"",manual:true})}else if(serverRows.has(k))Object.assign(serverRows.get(k),j.cambios);jobs.shift();epoch++;revision=null;online=true;failed="";render()}catch(e){if(j.fecha!==fecha)return;failed=e.message;online=!(e.status===undefined||e.status>=500);paused=true;if(e.status===409){conflicto=!!e.conflicto;await refresh()}else if(!e.status||e.status>=500||e.status===429){sendTimer=setTimeout(()=>{paused=false;startPump()},12000)}}finally{sending=false;conexion();if(!paused){if(jobs.length)startPump();else refresh()}}}
 function current(k){return currentRows().get(k)}
-function makeField(r,name,caption,type,options){const cell=elem("div","campo campo-"+name+" "+(name==="busNum"?"bus":name==="tipo"||name==="terminal"?"ruta":""));const label=elem("label","",caption);if(name==="tipo"||name==="terminal"){const value=elem("span","fixed-route");const pv=elem("span","print-value");cell.append(label,value,pv);return {cell,value,pv}}const input=elem(options?"select":"input");const inputId="field-"+r.destino+"-"+r.slotIndex+"-"+name;input.id=inputId;label.htmlFor=inputId;input.setAttribute("aria-label",caption+", "+r.horaPlan+" a "+DEST[r.destino]);if(options){for(const [v,t] of Object.entries(options)){const opt=elem("option","",t);opt.value=v;input.append(opt)}}else{input.type=type;if(name==="busNum"){input.placeholder="N° bus";input.maxLength=30;input.autocomplete="off";input.inputMode="numeric"}}
- const listener=()=>{const fresh=current(key(r));if(fresh)queueEdit(fresh,{[name]:input.value})};input.addEventListener(name==="busNum"?"input":"change",listener);input.addEventListener("blur",()=>setTimeout(render,0));cell.append(label);const wrap=elem("div",type==="time"?"hora-campo":"");wrap.append(input);if(type==="time"){const now=button("Ahora","now",()=>{const fresh=current(key(r));if(fresh)queueEdit(fresh,{[name]:horaChile()})});now.setAttribute("aria-label","Registrar "+caption.toLowerCase()+" ahora");wrap.append(now)}cell.append(wrap);const pv=elem("span","print-value");cell.append(pv);return {cell,input,pv}}
-function action(txt,label,fn,extra=""){const b=button("","icon-button "+extra,fn);b.setAttribute("aria-label",label);b.title=label;b.append(elem("span","",txt),elem("span","action-label"," "+label));return b}
-function createRow(r){const row=elem("div","fila");row.dataset.key=key(r);row.dataset.destino=r.destino;const time=elem("div","hora-col"),hour=elem("strong","hora"),ver=button("","abrir-viaje",()=>abrirViaje(key(r))),destination=elem("span","destino-fila",DEST[r.destino]),extra=elem("span","extra-label"),save=elem("span","saving-mark");ver.setAttribute("aria-haspopup","dialog");ver.append(hour,elem("span","ver-viaje no-print","Ver viaje"));time.append(ver,destination,extra,save);row.append(time);const fields={};for(const [n,c,t,o] of [["busNum","N° máquina","text",null],["tipo","Tipo de servicio","",TIPOS],["terminal","Terminal","",TERMINALES],["horaLlegada","Llegada","time",null],["horaReal","Salida real","time",null]]){fields[n]=makeField(r,n,c,t,o);row.append(fields[n].cell)}const state=elem("div","estado"),tag=elem("span","tag"),detail=elem("span","estado-detalle");state.append(tag,detail);row.append(state);const acts=elem("div","actions no-print");const cancel=action("×","Cancelar",()=>{const a=current(key(r));if(!a)return;if(a.cancelado){queueEdit(a,{cancelado:false,motivo:""})}else openNote(a,true)});const note=action("✎","Nota",()=>{const a=current(key(r));if(a)openNote(a,false)},"note-action");const remove=action("−","Quitar",()=>{const a=current(key(r));if(!a)return;if(confirm("¿Quitar de hoy el servicio "+a.horaPlan+" a "+DEST[a.destino]+"? Puedes recuperarlo en Eliminados de hoy."))queueEdit(a,{eliminado:true})},"remove");const restore=button("Restaurar","secondary restore",()=>{const a=current(key(r));if(a)queueEdit(a,{eliminado:false})});acts.append(cancel,note,remove,restore);row.append(acts);const via=elem("div","ruta-intermedia");via.hidden=true;row.append(via);const paso=button("","paso-oficina",()=>abrirViaje(key(r)));paso.setAttribute("aria-haspopup","dialog");paso.hidden=true;row.append(paso);const gps=elem("div","gps-line no-print");gps.hidden=true;row.append(gps);const line=elem("div","note-line");row.append(line);return {row,hour,ver,extra,save,fields,tag,detail,cancel,note,remove,restore,line,gps,paso,via}}
-function createSection(d){const s=elem("section","grupo");s.dataset.destino=d;const head=elem("div","grupo-head");head.append(elem("h3","",d==="todos"?"Salidas por hora":d==="otros"?"Otros registros":"Hacia "+DEST[d]));const count=elem("span","grupo-count");head.append(count);const summary=elem("div","desktop-aid resumen-destino");const pendingCount=elem("span","resumen-pendientes"),sentCount=elem("span","resumen-despachados"),canceledCount=elem("span","resumen-cancelados");summary.append(pendingCount,sentCount,canceledCount);const columns=elem("div","columnas");for(const [t,c] of [["Horario",""],["Bus",""],["Tipo de servicio","ruta"],["Terminal","ruta"],["Llegada",""],["Salida real",""],["Estado",""],["Acciones","action-head"]])columns.append(elem("span",c,t));const rows=elem("div","rows");rows.tabIndex=0;rows.setAttribute("role","region");rows.setAttribute("aria-label",d==="todos"?"Servicios por horario":d==="otros"?"Otros registros":"Horarios hacia "+DEST[d]);const empty=elem("div","empty","No hay servicios para este filtro.");const sec={s,rows,count,empty,pendingCount,sentCount,canceledCount,firstPending:null};const jump=button("Ir al pendiente","desktop-aid ir-pendiente",()=>{const target=sec.firstPending;if(target&&rows.contains(target)&&!target.hidden){rows.scrollTo({top:Math.max(0,rows.scrollTop+target.getBoundingClientRect().top-rows.getBoundingClientRect().top-6),behavior:"smooth"})}});jump.disabled=true;sec.jump=jump;const tools=elem("div","desktop-aid panel-guia");tools.append(summary,jump);s.append(head,tools,columns,rows,empty);return sec}
-function updateRow(n,r,isNext){
- const via=r.destino!=="stgo"&&r.via?.length?"Vía "+r.via.join(" → "):"";
- setText(n.via,via);n.via.hidden=!via;
- const paso=textoPaso(r);
- n.ver.setAttribute("aria-label","Ver marcaciones del viaje de las "+r.horaPlan+" hacia "+DEST[r.destino]);
- n.paso.setAttribute("aria-label",paso+" · Ver todas las marcaciones");
- setText(n.paso,paso);
- n.paso.hidden=!paso;
- n.paso.classList.toggle("con-atraso",!!paso&&ultimoPaso(r.pasos).minutos>0);
- const st=estado(r),lag=delay(r);n.row.dataset.status=st;n.row.classList.toggle("proxima",isNext&&st==="pendiente");setText(n.hour,r.horaPlan);setText(n.extra,r.simultanea?"Simultánea "+r.simultanea:r.oficial?"":r.manual?"Fuera de programación":"");const pending=jobs.some(j=>j.destino===r.destino&&j.slotIndex===r.slotIndex);setText(n.save,pending?"Sin guardar":"");for(const [k,f] of Object.entries(n.fields)){const val=r[k]??"";if(f.value){const text=(k==="tipo"?tipoServicio(r):TERMINALES[val])||"—";setText(f.value,text);f.value.classList.toggle("special",val==="indirecto"||val==="san-borja")}else{if(document.activeElement!==f.input&&f.input.value!==val)f.input.value=val;f.input.disabled=!!r.eliminado;}f.cell.querySelectorAll("button").forEach(b=>b.disabled=!!r.eliminado);setText(f.pv,(k==="tipo"?tipoServicio(r):k==="terminal"?TERMINALES[val]:val)||"—")}
- let label={eliminado:"Retirado",cancelado:"Cancelado",despachado:"Despachado",atrasado:"Atrasado",pendiente:isNext?"Próxima salida":r.horaLlegada?"En terminal":"Pendiente"}[st];n.tag.dataset.status=isNext&&st==="pendiente"?"proxima":st;setText(n.tag,label);let detail=st==="atrasado"?"+"+(minutes(horaChile())-minutes(r.horaPlan))+" min":st==="despachado"&&lag>5?"+"+lag+" min de atraso":st==="cancelado"?r.motivo||"":"";setText(n.detail,detail);n.cancel.hidden=n.note.hidden=n.remove.hidden=!!r.eliminado;n.restore.hidden=!r.eliminado;n.cancel.title=r.cancelado?"Deshacer cancelación":"Cancelar";n.cancel.setAttribute("aria-label",n.cancel.title);setText(n.cancel.firstChild,r.cancelado?"↶":"×");setText(n.cancel.lastChild," "+n.cancel.title);setText(n.line,r.observacion?"Nota: "+r.observacion:"");n.line.hidden=!r.observacion}
-function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEstado").hidden=true;$("otrasFilas").hidden=true;setText($("rutaActual"),"Salidas de hoy");setText($("fuenteDia"),"");for(const id of ["mTotal","mSalida","mPend","mAtraso","mCancel","mPct"])setText($(id),"—");setText($("fecha"),"Consultando fecha oficial de Chile…");setText($("reloj"),"");if(!sections.size)$("tablero").replaceChildren(elem("div","empty","Consultando el día operativo…"));return}setText($("fecha"),fechaFMT.format(official()));setText($("reloj"),horaChile());const actuales=currentRows();if(viajeAbierto&&$("dlgRecorrido").open)actualizarViaje(actuales.get(viajeAbierto));const all=ordenarServicios(actuales.values());const onlineGps=gpsHabilitado&&gpsVigente(),gi=gpsIndex(onlineGps?gpsSnapshot.rows:[]),li=gpsIndex(all);const missing=onlineGps?gpsSnapshot.rows.filter(x=>(!selected||x.destino===selected)&&!li.has(gpsKey(x))).length:0;const label=$("gpsEstado");label.hidden=!gpsHabilitado&&!programacionOficial;const respaldo=all.some(r=>!r.manual);
+const svg={
+ bus:'<rect x="4" y="3" width="16" height="16" rx="4"/><path d="M4 12h16M5 6h14M7 19v2m10-2v2M8 15.5h.2m7.6 0h.2"/>',
+ board:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12"/>',
+ route:'<circle cx="5" cy="17" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 17h9a2.8 2.8 0 1 0 0-5.6h-9a2.7 2.7 0 1 1 0-5.4h9"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ history:'<path d="M3 4v5h5M3.5 9a9 9 0 1 1 1 8M12 7v5l3 2"/>',
+ help:'<circle cx="12" cy="12" r="9.3"/><path d="M9.3 9a2.7 2.7 0 1 1 4.3 2.2c-1.3.9-1.6 1.1-1.6 2.2m0 3.2h.01"/>',
+ menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+ pin:'<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.6"/>',
+ down:'<path d="m6 9 6 6 6-6"/>',
+ right:'<path d="m9 6 6 6-6 6"/>',
+ arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h1m4 0h1m3 0h1M7 17h1m4 0h1"/>',
+ check:'<path d="m5 12 4 4L19 6"/>',
+ done:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+ warn:'<path d="M10.3 4a2 2 0 0 1 3.4 0L22 18a2 2 0 0 1-1.7 3H3.7A2 2 0 0 1 2 18zM12 9v4m0 4v.1"/>',
+ cancel:'<circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/>',
+ search:'<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ x:'<path d="m6 6 12 12M6 18 18 6"/>',
+ more:'<path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4v.1"/>',
+ reset:'<path d="M3 4v6h6M3.6 10a9 9 0 1 1 1 7"/>',
+ eye:'<path d="M2 12s3.3-7 10-7 10 7 10 7-3.3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+ note:'<path d="M20 14V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7l7-7h-5a2 2 0 0 0-2 2v5M8 8h8m-8 4h5"/>',
+ enter:'<path d="M14 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M3 12h12m-5-5 5 5-5 5"/>',
+ leave:'<path d="M10 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4m-1-9h12m-5-5 5 5-5 5"/>',
+ print:'<path d="M6 9V3h12v6M6 18H3v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7h-3M6 15h12v6H6zm11-3h1"/>',
+ edit:'<path d="m14 5 5 5M4 20l1-5L17 3a2 2 0 0 1 3 0l1 1q1 1 0 2L9 19z"/>',
+ list:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1"/>'
+};
+const icon=(id,size=20)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+svg[id]+'</svg>';
+svg.frequency='<path d="M4 19V9m5 10V5m5 14v-7m5 7V3"/>';
+svg.timecheck='<circle cx="12" cy="12" r="9"/><path d="m7.8 12 3 3 5.4-6"/>';
+svg.late='<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.2"/>';
+svg.arrived='<path d="M4 5l11 11M6 16h9V7M3 21h18"/>';
+svg.departed='<path d="M5 16 17 4M7 4h10v10M3 21h18"/>';
+svg.direct='<path d="M6 5h13v13m0-13L5 19"/>';
+svg.roundClock='<circle cx="12" cy="12" r="9"/><path d="M12 7v5m0 4v.1"/>';
+let expanded=false, undoEdit=null, optionsKey=null, editSnapshot=null, noticeTimer;
+const expandedKeys=new Set();
+const shortDate=new Intl.DateTimeFormat("es-CL",{timeZone:TZ,weekday:"short",day:"numeric",month:"short"});
+
+function svgNode(name,size=18){
+ const el=elem("span","glyph");
+ el.innerHTML=icon(name,size);
+ return el;
+}
+function aviso(texto,undo=false){
+ clearTimeout(noticeTimer);
+ setText($("mensaje"),texto);
+ $("undo").hidden=!undo;
+ $("snack").hidden=false;
+ noticeTimer=setTimeout(()=>$("snack").hidden=true,undo?9000:5600);
+}
+function resetUndo(){
+ undoEdit=null;
+ $("recover").hidden=true;
+ $("snack").hidden=true;
+}
+function registrar(r,changes,feedback=""){
+ if(!r||!loaded)return;
+ const diff=Object.entries(changes).filter(([k,v])=>r[k]!==v);
+ if(!diff.length)return;
+ const rowKey=key(r);
+ const singleBus=diff.length===1&&diff[0][0]==="busNum";
+ const before=Object.fromEntries(diff.map(([k])=>[k,r[k]]));
+ if(singleBus&&undoEdit?.typing&&undoEdit.key===rowKey&&undoEdit.after.busNum===r.busNum){
+  before.busNum=undoEdit.before.busNum;
+ }
+ undoEdit={key:rowKey,fecha,before,after:Object.fromEntries(diff),typing:singleBus&&!feedback};
+ $("recover").hidden=false;
+ expandedKeys.add(rowKey);
+ queueEdit(r,undoEdit.after);
+ if(feedback&&undoEdit)aviso(feedback+" · "+r.horaPlan+" a "+DEST[r.destino],true);
+}
+function deshacer(){
+ const u=undoEdit;
+ if(!u)return;
+ const r=current(u.key);
+ resetUndo();
+ if(!r||u.fecha!==fecha||Object.entries(u.after).some(([k,v])=>r[k]!==v)){
+  aviso("La ficha cambió. Revísala antes de corregirla.");
+  return;
+ }
+ if(mobile.matches)setHistorial(false);
+ expandedKeys.add(u.key);
+ queueEdit(r,u.before);
+ aviso("Cambio deshecho · "+r.horaPlan+" a "+DEST[r.destino]);
+}
+function normalizarHora(value){
+ const text=value.trim();
+ if(!text)return "";
+ const partes=text.match(/^(\d{1,2})[:. ]?([0-5]\d)$/);
+ if(!partes||Number(partes[1])>23)return null;
+ return partes[1].padStart(2,"0")+":"+partes[2];
+}
+function makeField(r,name,caption){
+ const k=key(r),machine=name==="busNum";
+ const cell=elem("div","field campo campo-"+name),label=elem("label","",caption);
+ const input=elem("input"),box=elem("div","box"),pv=elem("span","print-value");
+ input.id="field-"+r.destino+"-"+r.slotIndex+"-"+name;
+ input.name=name;input.type="text";input.inputMode="numeric";input.autocomplete="off";
+ input.placeholder=machine?"N° bus":"--:--";
+ input.maxLength=machine?30:5;
+ label.htmlFor=input.id;
+ input.addEventListener("focus",()=>input.select());
+ input.addEventListener(machine?"input":"change",()=>{
+  const fresh=current(k);
+  if(!fresh)return;
+  const value=machine?input.value:normalizarHora(input.value);
+  if(value===null){
+   input.value=fresh[name]||"";
+   aviso("Hora inválida. Usa cuatro cifras, por ejemplo 2045 para las 20:45.");
+   return;
+  }
+  input.value=value;
+  registrar(fresh,{[name]:value},machine?"":caption+" actualizada");
+ });
+ input.addEventListener("keydown",e=>{
+  if(e.key==="Enter"){e.preventDefault();input.blur()}
+  if(e.key==="Escape"&&!machine){input.value=current(k)?.[name]||"";input.blur()}
+ });
+ input.addEventListener("blur",()=>{
+  if(undoEdit?.key===k)undoEdit.typing=false;
+  setTimeout(render,0);
+ });
+ box.append(input,svgNode("edit",14));
+ cell.append(label,box,pv);
+ return {cell,input,pv};
+}
+function quickMark(k,field){
+ const r=current(k);
+ if(!r||r.cancelado||r.eliminado||r[field])return;
+ if(field==="horaReal"&&!r.horaLlegada&&!confirm("Falta la llegada del bus de las "+r.horaPlan+" a "+DEST[r.destino]+". ¿Ya salió? Puedes completar la llegada después."))return;
+ const time=horaChile();
+ registrar(r,{[field]:time},(field==="horaReal"?"Salió":"Llegó")+" a las "+time);
+}
+function createRow(r){
+ const k=key(r);
+ const row=elem("article","fila service");
+ row.dataset.key=k;row.dataset.destino=r.destino;
+ const first=elem("div","first"),hour=elem("b","hora");
+ const ver=button("","time abrir-viaje",()=>abrirViaje(k));
+ ver.setAttribute("aria-haspopup","dialog");
+ const caption=elem("span","ver-viaje","Ver viaje");
+ caption.append(svgNode("right",13));ver.append(hour,caption);
+ const route=elem("div","route"),destination=elem("strong","destino-fila",DEST[r.destino]?"Hacia "+DEST[r.destino]:"");
+ const path=elem("span","ruta-intermedia"),extra=elem("small","extra-label");
+ route.append(destination,path,extra);
+ const signal=elem("div","signal"),tag=elem("span","tag");
+ signal.append(tag);
+ const open=button("","open",()=>{
+  expandedKeys.add(k);render();
+  row.scrollIntoView({block:"nearest"});ver.focus({preventScroll:true});
+ });
+ const opener=elem("span");open.append(opener,svgNode("down",16));
+ first.append(ver,route,signal,open);
+ const brief=elem("div","brief"),summary=elem("span","resumen-viaje");
+ brief.append(summary);
+ const last=elem("div","last");
+ const paso=button("","prev paso-oficina",()=>abrirViaje(k)),step=elem("span"),machine=elem("small");
+ const description=elem("span");description.append(step,machine);paso.append(svgNode("route"),description);
+ const copy=button("","copy",()=>{
+  const fresh=current(k),p=ultimoPaso(fresh?.pasos||[]);
+  if(fresh?.oficial&&!fresh.busNum&&p?.busNum&&p.busNum===copy.dataset.bus){
+   registrar(fresh,{busNum:p.busNum},"Máquina "+p.busNum);
+  }
+ });
+ const tail=button("","tail",()=>abrirViaje(k));tail.append(svgNode("right"));
+ tail.setAttribute("aria-label","Ver marcaciones anteriores");
+ last.append(paso,copy,tail);
+ const fields={},group=elem("div","fields");
+ for(const [name,label] of [["busNum","N° máquina"],["horaLlegada","Llegada"],["horaReal","Salida real"]]){
+  fields[name]=makeField(r,name,label);group.append(fields[name].cell);
+ }
+ const marks=elem("div","marks");
+ const arrival=button("Llegó ahora","now strong",()=>quickMark(k,"horaLlegada"));
+ const departure=button("Salió ahora","now secondary",()=>quickMark(k,"horaReal"));
+ arrival.prepend(svgNode("arrived",19));departure.prepend(svgNode("departed",19));
+ const arrived=elem("div","confirmed"),sent=elem("div","confirmed");
+ marks.append(arrival,arrived,departure,sent);
+ const gps=elem("div","gps-line no-print"),line=elem("div","memo note-line");
+ const under=elem("div","under"),detail=elem("span","estado-detalle");
+ const edit=button("Otra hora","edit-time",()=>abrirEdicion(k));
+ edit.prepend(svgNode("clock",15));
+ const options=button("Opciones","choices",()=>abrirOpciones(k));
+ options.append(svgNode("down",15));
+ const restore=button("Restaurar","light restore",()=>{
+  const fresh=current(k);
+  if(fresh)registrar(fresh,fresh.eliminado?{eliminado:false}:{cancelado:false,motivo:""},"Servicio restaurado");
+ });
+ const save=elem("span","saving-mark");
+ under.append(edit,detail,restore,options);
+ row.append(first,brief,last,group,marks,gps,under,line,save);
+ return {row,hour,ver,extra,destination,path,signal,tag,opener,open,summary,brief,last,paso,step,machine,copy,tail,group,fields,marks,arrival,arrived,departure,sent,gps,under,line,save,edit,detail,options,restore};
+}
+function createSection(d){
+ const s=elem("section","grupo lane");s.dataset.destino=d;
+ const head=elem("div","lane-title grupo-head");
+ const title=elem("h3","",d==="todos"?"Salidas por hora":d==="otros"?"Otros registros":"Hacia "+DEST[d]);
+ title.prepend(svgNode("pin",19));
+ const count=elem("span","grupo-count");
+ const rows=elem("div","stack rows");rows.tabIndex=0;
+ rows.setAttribute("role","region");rows.setAttribute("aria-label",title.textContent);
+ const empty=elem("p","empty");
+ const sec={s,head,rows,count,empty,firstPending:null};
+ const jump=button("","ir-pendiente",()=>{
+  const target=sec.firstPending;
+  if(target&&!target.hidden)rows.scrollTo({top:Math.max(0,target.offsetTop-8),behavior:"smooth"});
+ });
+ jump.append(count,svgNode("down",15));
+ jump.title="Ir al primer registro pendiente";sec.jump=jump;
+ head.append(title,jump);s.append(head,rows,empty);return sec;
+}
+function rutaFicha(r){
+ const via=r.via||[];
+ const tipo=r.destino==="stgo"?tipoServicio(r):via.length?"Pasa por "+via.join(" → "):"";
+ return [tipo==="—"?"":tipo,TERMINALES[r.terminal]&&r.destino==="stgo"?TERMINALES[r.terminal]:""].filter(Boolean).join(" · ");
+}
+function updateRow(n,r,first,isNext){
+ const k=key(r),ref=r.horaPlan+" a "+DEST[r.destino];
+ const queued=jobs.some(j=>key(j)===k);
+ const active=expanded||expandedKeys.has(k)||first||printing||!!search||queued||n.row.contains(document.activeElement);
+ const st=estado(r),out=!!r.horaReal,blocked=r.cancelado||r.eliminado;
+ let tone="future",label="Programado",symbol="clock",detail="";
+ if(blocked){
+  tone="cancel";label=r.eliminado?"Retirado":"Cancelado";symbol="cancel";detail=r.motivo||"";
+ }else if(out){
+  const falta=[!String(r.busNum||"").trim()&&"máquina",!r.horaLlegada&&"llegada"].filter(Boolean);
+  tone=falta.length?"missing":"sent";label=falta.length?"Faltan datos":"Despachado";symbol=falta.length?"info":"done";
+  detail=falta.length?"Falta "+falta.join(" y "):delay(r)>0?delay(r)+" min de atraso":"Salida registrada";
+ }else if(r.horaLlegada){
+  tone="arrived";label="En terminal";symbol="done";
+  if(st==="atrasado")detail=minutes(horaChile())-minutes(r.horaPlan)+" min de atraso";
+ }else if(st==="atrasado"){
+  tone="late";label=minutes(horaChile())-minutes(r.horaPlan)+" min de atraso";
+ }else if(isNext){tone="next";label="Próxima salida"}
+ n.row.className="fila service "+tone+(active?" active":" compact");
+ n.row.dataset.status=st;n.row.setAttribute("aria-label",ref);
+ setText(n.hour,r.horaPlan);n.ver.setAttribute("aria-label","Ver viaje de las "+ref);
+ n.destination.hidden=!(cronologicoMovil()&&!selected||n.row.closest('[data-destino="otros"]'));
+ setText(n.path,rutaFicha(r));
+ const extra=r.simultanea?"Simultánea "+r.simultanea:r.manual?"Fuera de programación":"";
+ n.extra.hidden=!extra;setText(n.extra,extra);
+ setText(n.tag,label);n.signal.hidden=!active;
+ if(n.signal.dataset.symbol!==symbol){
+  n.signal.dataset.symbol=symbol;n.signal.replaceChildren(svgNode(symbol,15),n.tag);
+ }
+ n.open.hidden=active;setText(n.opener,blocked||out?"Revisar":r.horaLlegada?"Ver salida":"Registrar");
+ n.open.setAttribute("aria-label",n.opener.textContent+" · "+ref);
+ const p=r.oficial?ultimoPaso(r.pasos||[]):null;
+ const last=p?describirPaso(p):"";
+ n.last.hidden=!active||!p||blocked;
+ if(p){
+  setText(n.step,(p.real?"Salió de "+p.oficina+" a las "+p.real:p.oficina+(p.horaLlegada?" · Llegó "+p.horaLlegada:"")));
+  setText(n.machine,[diferenciaPaso(p),p.busNum?"Máquina "+p.busNum:""].filter(Boolean).join(" · "));
+  n.copy.hidden=!!r.busNum||!p.busNum||p.busNum.length>30;
+  n.copy.dataset.bus=p.busNum||"";setText(n.copy,"Usar "+(p.busNum||""));n.tail.hidden=!n.copy.hidden;
+  n.paso.setAttribute("aria-label",resumenPasos(r.pasos)+" · Ver marcaciones del viaje");
+ }
+ const brief=[blocked||out||r.horaLlegada||tone==="late"?label:"",r.busNum?"Máquina "+r.busNum:"",r.horaLlegada?"Llegó "+r.horaLlegada:"",out?"Salió "+r.horaReal:"",detail&&detail!=="Salida registrada"?detail:"",!out&&!blocked?last:""].filter(Boolean).join(" · ");
+ setText(n.summary,brief);n.brief.hidden=active||!brief;
+ n.group.hidden=!active;n.marks.hidden=!active||blocked;
+ for(const [name,f] of Object.entries(n.fields)){
+  const val=r[name]||"";
+  if(document.activeElement!==f.input&&f.input.value!==val)f.input.value=val;
+  f.input.disabled=blocked;
+  f.input.setAttribute("aria-label",f.cell.firstChild.textContent+" de las "+ref);
+  setText(f.pv,val||"—");
+ }
+ n.arrival.hidden=!!r.horaLlegada;n.arrived.hidden=!r.horaLlegada;
+ n.departure.hidden=out;n.sent.hidden=!out;
+ setText(n.arrived,"✓ Llegó "+r.horaLlegada);setText(n.sent,"✓ Salió "+r.horaReal);
+ n.departure.className="now "+(r.horaLlegada?"strong":"secondary");
+ n.arrival.setAttribute("aria-label","Llegó ahora · "+ref);n.departure.setAttribute("aria-label","Salió ahora · "+ref);
+ n.under.hidden=!active;n.detail.hidden=!detail;setText(n.detail,detail);
+ n.edit.hidden=blocked||!!detail;n.restore.hidden=!blocked;n.options.hidden=!!r.eliminado;
+ n.line.hidden=!r.observacion;setText(n.line,r.observacion?"Nota · "+r.observacion:"");
+ n.save.hidden=!queued;setText(n.save,queued?"Sin guardar":"");
+}
+function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEstado").hidden=true;$("otrasFilas").hidden=true;for(const id of ["mTotal","mSalida","mPend","mAtraso","mCancel","mPct"])setText($(id),"—");setText($("fecha"),"Consultando fecha oficial de Chile…");setText($("reloj"),"");if(!sections.size)$("tablero").replaceChildren(elem("div","empty","Consultando el día operativo…"));return}setText($("fecha"),fechaFMT.format(official()));setText($("reloj"),horaChile());const actuales=currentRows();if(viajeAbierto&&$("dlgRecorrido").open)actualizarViaje(actuales.get(viajeAbierto));const all=ordenarServicios(actuales.values());const onlineGps=gpsHabilitado&&gpsVigente(),gi=gpsIndex(onlineGps?gpsSnapshot.rows:[]),li=gpsIndex(all);const missing=onlineGps?gpsSnapshot.rows.filter(x=>(!selected||x.destino===selected)&&!li.has(gpsKey(x))).length:0;const label=$("gpsEstado");label.hidden=!gpsHabilitado&&!programacionOficial;const respaldo=all.some(r=>!r.manual);
  const espera=gpsPendiente&&official().getTime()<=gpsPendiente;
  const ultima=gpsSnapshot?.actualizado?horaChile(new Date(gpsSnapshot.actualizado)):"";
  if(espera&&programacionOficial)setText(label,"FlixBus · Confirmando salidas simultáneas. Se mantiene el último horario válido.");
@@ -307,13 +586,11 @@ function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEs
  const {programados,extras,retirados}=separarPrograma(alcance);
  const out=programados.filter(r=>estado(r)==="despachado"),cancel=programados.filter(r=>r.cancelado);
  const late=programados.filter(r=>estado(r)==="atrasado"),pending=programados.length-out.length-cancel.length;
- const origen=$("oficinaNombre").textContent;
- setText($("rutaActual"),selected?origen+" → "+DEST[selected]:"Salidas desde "+origen+" · Todos los destinos");
- setText($("fuenteDia"),"Día completo · Hora de Chile");
+
  const cambio=$("cambiarOrigen");
  cambio.hidden=!oficinaDelDestino();
  if(!cambio.hidden)setText(cambio,"Ver salidas desde "+DEST[selected]+" →");
- setText($("tipoPrograma"),programacionOficial?"Horario oficial":respaldo?"Horario de respaldo":"Sin horario confirmado");
+
  const detalle=[];
  if(extras.length)detalle.push(extras.length+" fuera de programación ("+extras.filter(r=>!r.horaReal&&!r.cancelado).length+" por salir)");
  if(retirados.length)detalle.push(retirados.length+" retirados del tablero");
@@ -325,15 +602,206 @@ function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEs
  const scope=all.filter(r=>!r.eliminado&&(!selected||selected===r.destino)),done=scope.filter(guardadoCompleto).length;
  setText($("porCompletar"),"Por completar ("+(scope.length-done)+")");setText($("salidasAnteriores"),"Salidas anteriores ("+done+")");$("porCompletar").setAttribute("aria-pressed",String(!anteriores));$("salidasAnteriores").setAttribute("aria-pressed",String(anteriores));
  const valid=new Set(all.map(key));for(const [k,n] of nodes){if(!valid.has(k)){n.row.remove();nodes.delete(k)}}
- const ahoraMin=minutes(horaChile()),mezclado=cronologicoMovil(),esPC=columnasPC()&&paneles.length>1;$("tablero").classList.toggle("desktop-columns",esPC);$("tablero").classList.toggle("four-columns",paneles.length>=4);
- for(const [d,sec] of sections){sec.s.hidden=mezclado?d!=="todos":d==="todos"||(d==="otros"&&!otros)||(!!selected&&selected!==d)}
- for(const d of (mezclado?["todos"]:[...paneles,"otros"])){const sec=sections.get(d),rows=filasDelGrupo(all,d),next=rows.find(r=>coincideEstado(r,"proximas",ahoraMin));let visible=0;let prev=null;sec.firstPending=null;for(const r of rows){let n=nodes.get(key(r));if(!n){n=createRow(r);nodes.set(key(r),n)}updateRow(n,r,next===r);const g=r.oficial&&li.get(gpsKey(r))&&gi.get(gpsKey(r));const gt=gpsTexto(r,g);setText(n.gps,gt);n.gps.hidden=!gt;const matches=coincideEstado(r,filter,ahoraMin)&&(!search||(DEST[r.destino]+" "+r.horaPlan+" "+r.busNum+" "+(r.pasos||[]).map(p=>p.busNum).join(" ")+" "+tipoServicio(r)+" "+(r.via||[]).join(" ")+" "+(TERMINALES[r.terminal]||"")).toLowerCase().includes(search));n.row.hidden=!matches;n.row.classList.toggle("mobile-history-hidden",!historialVisible(r));if(matches&&historialVisible(r)){visible++;if(esPC&&!sec.firstPending&&pendienteRegistro(r))sec.firstPending=n.row}const expected=prev?prev.nextElementSibling:sec.rows.firstElementChild;if(n.row!==expected)sec.rows.insertBefore(n.row,expected);prev=n.row}setText(sec.count,visible+" de "+rows.filter(r=>filter==="eliminado"?r.eliminado:!r.eliminado).length+" registros");if(esPC){const info=resumenDestino(separarPrograma(rows).programados);setText(sec.pendingCount,info.sinSalida+" por salir");setText(sec.sentCount,info.despachados+" despachados");setText(sec.canceledCount,info.cancelados+" cancelados");sec.canceledCount.hidden=!info.cancelados;sec.jump.disabled=!sec.firstPending}sec.empty.hidden=visible>0;setText(sec.empty,filter==="proximas"?"Sin próximas salidas para este filtro.":mobile.matches&&anteriores?"No hay salidas anteriores para este filtro.":mobile.matches?"No hay servicios por completar para este filtro.":"No hay servicios para este filtro.")}
+ const ahoraMin=minutes(horaChile()),mezclado=cronologicoMovil();
+ const esPC=columnasPC()&&paneles.length>1;
+ $("tablero").className=esPC?"columns":"single";
+ $("filtro").options[0].textContent=mobile.matches?"Todos los estados":"Todo el día";
+ setText($("pendientesMovil"),pending+" por salir");
+ setText($("atrasosMovil"),late.length+" con atraso");
+ setText($("fechaCorta"),shortDate.format(official()));
+ setText($("expandText"),expanded?"Resumir fichas":"Abrir todas las fichas");
+ $("expand").setAttribute("aria-pressed",String(expanded));
+ for(const [d,sec] of sections){
+  sec.s.hidden=mezclado?d!=="todos":d==="todos"||(d==="otros"&&!otros)||(!!selected&&selected!==d);
+ }
+ for(const d of (mezclado?["todos"]:[...paneles,"otros"])){
+  const sec=sections.get(d),rows=filasDelGrupo(all,d);
+  const next=rows.find(r=>coincideEstado(r,"proximas",ahoraMin));
+  let visible=0,prev=null;
+  sec.firstPending=null;
+  sec.head.hidden=mezclado;
+  for(const r of rows){
+   const k=key(r);
+   let n=nodes.get(k);
+   if(!n){n=createRow(r);nodes.set(k,n)}
+   const expected=prev?prev.nextElementSibling:sec.rows.firstElementChild;
+   if(n.row!==expected)sec.rows.insertBefore(n.row,expected);
+   prev=n.row;
+   const matches=coincideEstado(r,filter,ahoraMin)&&(!search||buscarRegistro(r));
+   // El filtro de historial solo se aplica al teléfono y tras la confirmación del servidor.
+   n.row.hidden=!matches||!historialVisible(r);
+   if(n.row.hidden||sec.s.hidden)continue;
+   visible++;
+   const first=!sec.firstPending&&pendienteRegistro(r);
+   if(first)sec.firstPending=n.row;
+   updateRow(n,r,first,next===r);
+   const g=r.oficial&&li.get(gpsKey(r))&&gi.get(gpsKey(r));
+   const gt=gpsTexto(r,g);
+   setText(n.gps,gt);n.gps.hidden=!gt;
+  }
+  const info=resumenDestino(rows);
+  setText(sec.count,filter||search?visible+" de "+rows.length:info.sinSalida+" por salir");
+  sec.jump.disabled=!sec.firstPending||!esPC;
+  sec.empty.hidden=visible>0;
+  setText(sec.empty,filter||search?"No hay servicios para este filtro.":mobile.matches&&anteriores?"Sin salidas anteriores.":mobile.matches?"No hay servicios por completar.":"Sin registros de hoy.");
+  // Solo al entrar. Una marcación, propia o remota, no debe desplazar el tablero.
+  if(!sec.positioned&&esPC&&!sec.s.hidden&&sec.firstPending&&!filter&&!search){
+   sec.positioned=true;
+   requestAnimationFrame(()=>{
+    if(!sec.firstPending||sec.rows.scrollTop||sec.rows.scrollHeight<=sec.rows.clientHeight)return;
+    const previous=sec.firstPending.previousElementSibling;
+    const first=previous&&!previous.hidden&&previous.offsetHeight<sec.rows.clientHeight/2?previous:sec.firstPending;
+    sec.rows.scrollTop=Math.max(0,first.offsetTop-8);
+   });
+  }
+ }
+}
+function normalizarBusqueda(value){
+ return value.normalize("NFD").replace(/[\u0300-\u036f:\s]/g,"").toLowerCase();
+}
+function buscarRegistro(r){
+ const q=normalizarBusqueda(search);
+ return [DEST[r.destino],r.horaPlan,r.busNum,rutaFicha(r),...(r.pasos||[]).map(p=>p.busNum)]
+  .some(value=>normalizarBusqueda(value||"").includes(q));
+}
+function abrirOpciones(k){
+ const r=current(k);
+ if(!r)return;
+ optionsKey=k;
+ setText($("opcionesTitulo"),r.horaPlan+" a "+DEST[r.destino]);
+ $("opEditar").hidden=!!r.cancelado;
+ $("opCancelar").hidden=!!r.cancelado;
+ $("dlgOpciones").showModal();
+}
+function abrirEdicion(k){
+ const r=current(k);
+ if(!r||r.cancelado||r.eliminado)return;
+ editSnapshot={...r,fecha};
+ setText($("editarTitulo"),r.horaPlan+" a "+DEST[r.destino]);
+ const f=$("formEditar");
+ for(const name of ["busNum","horaLlegada","horaReal"])f.elements[name].value=r[name]||"";
+ $("dlgEditar").showModal();
 }
 function openNote(r,cancel){nota={k:key(r),cancel,fecha};setText($("notaSub"),DEST[r.destino].toUpperCase()+" · "+r.horaPlan);setText($("notaTitulo"),cancel?"Cancelar servicio":"Observaciones");$("motivoWrap").hidden=!cancel&&!r.cancelado;const f=$("formNota");f.elements.motivo.value=r.motivo||"";f.elements.observacion.value=r.observacion||"";setText($("notaGuardar"),cancel?"Confirmar cancelación":"Guardar nota");$("dlgNota").showModal()}
-$("formNota").addEventListener("submit",e=>{e.preventDefault();const f=e.currentTarget,r=nota&&current(nota.k);if(r&&nota.fecha===fecha){const changes={observacion:f.elements.observacion.value.trim()};if(nota.cancel)changes.cancelado=true;if(nota.cancel||r.cancelado)changes.motivo=f.elements.motivo.value;queueEdit(r,changes)}$("dlgNota").close()});
+$("formNota").addEventListener("submit",e=>{e.preventDefault();const f=e.currentTarget,r=nota&&current(nota.k);if(r&&nota.fecha===fecha){const changes={observacion:f.elements.observacion.value.trim()};if(nota.cancel)changes.cancelado=true;if(nota.cancel||r.cancelado)changes.motivo=f.elements.motivo.value;registrar(r,changes,nota.cancel?"Servicio cancelado":"Nota actualizada")} $("dlgNota").close()});
 $("dlgRecorrido").addEventListener("close",()=>{viajeAbierto=null;$("viajeMarcas").replaceChildren()});
 $("extra").addEventListener("click",()=>{if(!loaded)return;$("formExtra").reset();if(selected)$("formExtra").elements.destino.value=selected;$("dlgExtra").showModal()});
-$("formExtra").addEventListener("submit",e=>{e.preventDefault();ensureDay();if(!loaded)return;const f=e.currentTarget;const slotIndex=Date.now()*1000+crypto.getRandomValues(new Uint32Array(1))[0]%1000;jobs.push({accion:"agregar",usuario:usuarioActual,fecha,destino:f.elements.destino.value,slotIndex,horaPlan:f.elements.horaPlan.value});$("dlgExtra").close();render();startPump()});
+$("formExtra").addEventListener("submit",e=>{
+ e.preventDefault();ensureDay();if(!loaded)return;
+ const f=e.currentTarget;
+ const destino=f.elements.destino.value;
+ const slotIndex=Date.now()*1000+crypto.getRandomValues(new Uint32Array(1))[0]%1000;
+ expandedKeys.add(destino+":"+slotIndex);
+ jobs.push({accion:"agregar",usuario:usuarioActual,fecha,destino,slotIndex,horaPlan:f.elements.horaPlan.value});
+ $("dlgExtra").close();
+ if(selected&&selected!==destino)$("destinos").querySelector('[data-destino="'+destino+'"]')?.click();
+ setHistorial(false);
+ startPump();
+});
+function practice(step=0){
+ const dlg=$("practica");
+ const action=(cmd,txt,cls,id=0)=>'<button type="button" data-do="'+cmd+'" data-id="'+id+'" class="'+cls+'">'+txt+'</button>';
+ function show(title,body,eyebrow,foot){
+  dlg.innerHTML='<div class="dialogtitle"><div><div class="eyebrow">'+eyebrow+'</div><h2 id="practicaTitulo">'+title+'</h2></div><button class="close" aria-label="Cerrar">×</button></div><div class="content">'+body+'</div>'+foot;
+  if(!dlg.open)dlg.showModal();
+ }
+ const instructions=[
+  ['Anota la máquina','El bus trae la misma máquina que anotaron en Rancagua. Toca <b>Usar 368</b>. Si cambiara, escribirías el número en la casilla.'],
+  ['Marca la llegada','El bus acaba de llegar. Toca <b>Llegó ahora</b> para anotar la hora.'],
+  ['Marca la salida','El bus acaba de salir. Toca <b>Salió ahora</b> para completar el registro.'],
+  ['¡Registro completo!','Quedaron anotados el número de máquina y las dos horas. En el tablero puedes tocar una hora para corregirla o usar <b>Deshacer</b>.']
+ ];
+ const [title,explain]=instructions[step];
+ const s={bus:step>0?'368':'',arrival:step>1?'20:44':'',left:step>2?'20:47':''};
+ const fieldDemo=(label,key)=>'<div class="field"><label>'+label+'</label><div class="box"><span>'+(s[key]||(key==='bus'?'N° bus':'--:--'))+'</span></div></div>';
+ const next=txt=>action('practice',txt,'now strong teach-next',step+1);
+ const sample='<div class="service practice '+(step===3?'sent':'next')+'"><div class="first"><strong>20:35</strong> Hacia Curicó</div><div class="last"><span>Rancagua · Máquina 368</span>'+(step?icon('done'):next('Usar 368'))+'</div><div class="fields">'+fieldDemo('N° máquina','bus')+fieldDemo('Llegada','arrival')+fieldDemo('Salida real','left')+'</div><div class="marks">'+(step===1?next('Llegó ahora'):step>1?'<span class="confirmed">'+icon('done',16)+' Llegó 20:44</span>':'<span class="muted">Llegó ahora</span>')+(step===2?next('Salió ahora'):step>2?'<span class="confirmed">'+icon('done',16)+' Salió 20:47</span>':'<span class="muted">Salió ahora</span>')+'</div></div>';
+ show(title,'<p aria-live="polite">'+explain+'</p>'+sample+'<p class="safe">Es una práctica. El tablero queda intacto.</p>',step===3?'Práctica terminada':'Práctica · Paso '+(step+1)+' de 3','<div class="foot">'+action('close','Volver al tablero',step===3?'primary':'light')+(step===3?action('practice','Repetir','light'):'')+'</div>');
+ dlg.querySelector('.teach-next,.primary')?.focus({preventScroll:true});
+}
+
+// Controles locales. El ejercicio no recibe referencias a turnos ni llama a la API.
+document.querySelectorAll("[data-icon]").forEach(el=>el.innerHTML=icon(el.dataset.icon));
+$("aprender").addEventListener("click",()=>practice(0));
+$("practica").addEventListener("click",event=>{
+ const b=event.target.closest("button");
+ if(b?.dataset.do==="practice")practice(Number(b.dataset.id));
+ else if(b)$("practica").close();
+});
+$("size").addEventListener("click",()=>{
+ const large=document.body.classList.toggle("large");
+ $("size").setAttribute("aria-pressed",String(large));
+ setText($("size").querySelector(".size-caption"),large?"Letra normal":"Letra grande");
+});
+function ubicarControles(){
+ if(mobile.matches){
+  document.querySelector(".date").insertBefore($("size"),$("reloj").parentElement);
+  document.querySelector(".caption").append($("filtro").parentElement);
+ }else{
+  document.querySelector(".tools").prepend($("size"));
+  document.querySelector(".filters").insertBefore($("filtro").parentElement,$("extra"));
+ }
+}
+ubicarControles();
+mobile.addEventListener("change",ubicarControles);
+$("fold").addEventListener("click",()=>{
+ $("fold").setAttribute("aria-expanded",String($("fold").getAttribute("aria-expanded")!=="true"));
+});
+$("expand").addEventListener("click",()=>{
+ expanded=!expanded;
+ expandedKeys.clear();
+ render();
+});
+$("cuenta").addEventListener("click",()=>{
+ document.querySelector('[data-target="horarios"]').hidden=rol!=="admin";
+ $("dlgCuenta").showModal();
+});
+document.querySelectorAll("[data-target]").forEach(b=>b.addEventListener("click",()=>{
+ $("dlgCuenta").close();$(b.dataset.target).click();
+}));
+$("verLlegadas").addEventListener("click",()=>$("dlgLlegadas").showModal());
+$("cerrarAviso").addEventListener("click",()=>$("snack").hidden=true);
+$("undo").addEventListener("click",deshacer);
+$("recover").addEventListener("click",deshacer);
+$("puntualidad").addEventListener("click",()=>aviso("Porcentaje de buses despachados a la hora o con hasta cinco minutos de atraso."));
+document.querySelectorAll("[data-filter]").forEach(b=>b.addEventListener("click",()=>{
+ $("buscar").value=search="";
+ $("filtro").value=b.dataset.filter;
+ $("filtro").dispatchEvent(new Event("change"));
+}));
+$("dlgOpciones").addEventListener("click",event=>{
+ const target=event.target.closest("button");
+ if(!target?.id)return;
+ const r=current(optionsKey);
+ $("dlgOpciones").close();
+ if(!r||r.eliminado)return;
+ switch(target.id){
+  case "opViaje":abrirViaje(key(r));break;
+  case "opEditar":abrirEdicion(key(r));break;
+  case "opNota":openNote(r,false);break;
+  case "opCancelar":openNote(r,true);break;
+  case "opQuitar":
+   if(confirm("¿Retirar de hoy el servicio de las "+r.horaPlan+" a "+DEST[r.destino]+"? Puedes recuperarlo en Retirados."))registrar(r,{eliminado:true},"Servicio retirado");
+   break;
+ }
+});
+$("formEditar").addEventListener("submit",e=>{
+ e.preventDefault();
+ const before=editSnapshot;
+ const r=before&&current(key(before));
+ if(!r||before.fecha!==fecha||r.eliminado||r.cancelado){
+  $("dlgEditar").close();aviso("Este servicio cambió. Revisa la ficha.");return;
+ }
+ const changes={};
+ for(const [name,value] of new FormData(e.currentTarget)){
+  if((before[name]||"")===value)continue;
+  if(r[name]!==before[name]){
+   alert("Otra persona modificó esta ficha. Ábrela de nuevo para revisar los cambios.");return;
+  }
+  changes[name]=value;
+ }
+ $("dlgEditar").close();registrar(r,changes,"Registro actualizado");
+});
 $("porCompletar").addEventListener("click",()=>setHistorial(false));$("salidasAnteriores").addEventListener("click",()=>setHistorial(true));mobile.addEventListener("change",render);
 window.addEventListener("beforeprint",()=>{printing=true;if(loaded)render()});window.addEventListener("afterprint",()=>{printing=false;if(loaded)render()});
 $("destinos").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;selected=b.dataset.destino;for(const el of $("destinos").querySelectorAll("button"))el.setAttribute("aria-pressed",String(el===b));render()});
@@ -349,7 +817,7 @@ $("reintentar").addEventListener("click",async()=>{
   j.anterior=Object.fromEntries(Object.keys(j.cambios).map(k=>[k,fila[k]]));
  }
  conflicto=false;failed="";paused=false;revision=null;refresh();startPump()
-});$("descartar").addEventListener("click",()=>{if(!sending&&confirm("¿Descartar todos los cambios que todavía no se han guardado?")){jobs=[];conflicto=false;paused=false;failed="";render();refresh()}});
+});$("descartar").addEventListener("click",()=>{if(!sending&&confirm("¿Descartar todos los cambios que todavía no se han guardado?")){jobs=[];resetUndo();conflicto=false;paused=false;failed="";render();refresh()}});
 $("imprimir").addEventListener("click",()=>{if(jobs.length&&!confirm("Hay cambios sin confirmar en el servidor. ¿Imprimir de todas formas?"))return;if(loaded)window.print()});
 $("salir").addEventListener("click",async()=>{if(jobs.length&&!confirm("Hay cambios sin guardar. ¿Salir y descartarlos?"))return;try{await api("/api/auth",{accion:"logout"});authLost()}catch(e){alert("No se pudo cerrar la sesión en el servidor. Reintenta.")}});
 document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>$(b.dataset.close).close()));

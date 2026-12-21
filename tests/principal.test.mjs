@@ -40,9 +40,9 @@ before(async()=>{
   {...runtime,name:"pages",scriptPath:".wrangler/piloto/index.js",d1Databases:["DB",...Object.values(nombres)],
    serviceBindings:{ASSETS:req=>{
     const path=new URL(req.url).pathname;
-    const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/css/tablero.css":path}[path];
+    const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/css/tablero.css":path,"/css/inter.woff":path}[path];
     if(!file)return new Response("",{status:404});
-    const type=file.endsWith(".html")?"text/html":file.endsWith(".js")?"text/javascript":"text/css";
+    const type=file.endsWith(".woff")?"font/woff":file.endsWith(".html")?"text/html":file.endsWith(".js")?"text/javascript":"text/css";
     return new Response(readFileSync("public"+file),{headers:{"content-type":type+"; charset=utf-8"}});
    }},
    durableObjects:{REALTIME:realtime},bindings:{SESSION_SECRET:crypto.randomUUID(),SETUP_TOKEN:"test-only"}},
@@ -228,14 +228,40 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   await pc.waitForFunction(()=>document.querySelector("#oficinaNombre")?.textContent==="Santa Cruz");
   assert.equal(await pc.locator(".fila").count(),0);
   await pc.click("#horarios");
-  await pc.selectOption("#destinoHorario","cur");
+  assert.deepEqual(await pc.locator("#destinoHorario option").evaluateAll(ops=>ops.map(o=>o.value)),["stgo"]);
+  await pc.selectOption("#destinoHorario","stgo");
   await pc.click("#cargaHorarios summary");
   await pc.fill("#horasLote","8:30\n08:45");
   pc.once("dialog",dialog=>dialog.accept());
   await pc.click("#guardarLote");
   await pc.waitForFunction(()=>document.querySelector("#msgHorario").textContent.includes("Salidas agregadas en Santa Cruz · 2"));
   await pc.reload();
-  await pc.waitForFunction(()=>document.querySelectorAll('.fila[data-destino="cur"]').length===2);
+  await pc.waitForFunction(()=>document.querySelectorAll('.fila[data-destino="stgo"]').length===2);
+  await movil.goto(base+"/?oficina=santacruz");
+  await movil.waitForFunction(()=>document.querySelector("#estadoConexion")?.textContent.includes("En tiempo real"));
+  const k=await pc.locator('.fila[data-destino="stgo"]').first().getAttribute("data-key");
+  const fila='.fila[data-key="'+k+'"]';
+  await movil.locator(fila+" .marks button").first().click();
+  await movil.locator(fila+" .marks button").last().click();
+  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaReal]")?.value,fila);
+  // Con ambas horas registradas aún falta ingresar el número de máquina.
+  assert.ok(await movil.locator(fila).isVisible());
+  await movil.fill(fila+" [name=busNum]","1");
+  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="1",fila);
+  assert.ok(await movil.locator(fila+" [name=busNum]").isVisible());
+  await movil.fill(fila+" [name=busNum]","123");
+  await movil.locator("#buscar").focus();
+  await movil.locator(fila).waitFor({state:"hidden"});
+  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="123",fila);
+  assert.ok(await pc.locator(fila).isVisible());
+  assert.equal(await movil.locator(".fila:visible").count(),1);
+  await movil.click("#salidasAnteriores");
+  assert.ok(await movil.locator(fila).isVisible());
+  await movil.click("#extra");
+  await movil.fill("#formExtra [name=horaPlan]","09:15");
+  await movil.click("#formExtra .primary");
+  await pc.locator(".fila .hora",{hasText:"09:15"}).waitFor({state:"visible"});
+  assert.ok(await movil.locator(".fila .hora",{hasText:"09:15"}).isVisible());
   assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
