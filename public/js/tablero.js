@@ -40,7 +40,12 @@ function ordenarServicios(rows){return [...rows].sort((a,b)=>(minutes(a.horaPlan
 // El catálogo acepta registros anteriores. La vista habitual solo ofrece
 // los destinos finales de la oficina. No cambiar la identidad de un turno.
 function destinosPanel(){
- const rutas={santiago:["cur","scrz","stgo"],rancagua:["stgo","cur","scrz"],santacruz:["stgo"]};
+ const rutas={
+  santiago:["cur","scrz","stgo"],
+  curico:["stgo","valdivia","pmontt"],
+  rancagua:["stgo","cur","scrz"],
+  santacruz:["stgo"]
+ };
  return (rutas[oficinaActual]||Object.keys(DEST)).filter(d=>Object.hasOwn(DEST,d));
 }
 function filasDelGrupo(all,d){
@@ -128,10 +133,18 @@ function actualizarViaje(r){
  lista.append(tarjetaPaso({oficina:oficina+" · Aquí",busNum:r.busNum,horaLlegada:r.horaLlegada,
   programada:r.horaPlan,real:r.horaReal,minutos:delay(r),estado},true));
  const via=r.via||[];
- setText($("viajeSigue"),"Continúa hacia "+[...via,destino].join(" → "));
+ setText($("viajeSigue"),oficinaActual==="curico"&&r.destino==="stgo"
+  ?tipoServicio(r)+" · Destino final en Santiago · "+destino
+  :"Continúa hacia "+[...via,destino].join(" → "));
  $("viajeSigue").hidden=!r.oficial||r.cancelado||r.eliminado;
 }
 function tipoServicio(r){
+ if(oficinaActual==="curico"&&r.destino==="stgo"&&r.oficial){
+  // El itinerario ya viene en orden desde FlixBus, incluso sin posición en vivo.
+  if(r.via?.length)return "Por "+r.via.join(" → ");
+  if(r.tipo==="indirecto")return "Indirecto · Paradas sin confirmar";
+  return r.tipo==="directo"?"Directo":"Recorrido sin confirmar";
+ }
  if(r.destino==="stgo"&&r.via?.length)return "Indirecto · "+r.via.join(" → ");
  if(!r.oficial&&r.tipo==="indirecto"&&oficinaActual==="sanfernando")return "Indirecto · Terminal de Rancagua";
  return TIPOS[r.tipo]||"—";
@@ -220,7 +233,7 @@ function configureOffice(d){
  for(const o of d.oficinas){const el=elem("option","",o.nombre);el.value=o.id;select.append(el)}
  select.value=oficinaActual;select.hidden=d.oficinas.length<2;$("etiquetaOficina").hidden=select.hidden;
  const opciones=destinosPanel().map(id=>[id,DEST[id]]);
- const tabs=$("destinos");tabs.replaceChildren();for(const [id,label] of [["","Todos"],...opciones]){const b=elem("button","",label);b.dataset.destino=id;b.setAttribute("aria-label",id?"Destino "+label:"Todos los destinos");b.setAttribute("aria-pressed",String(!id));tabs.append(b)}
+ const tabs=$("destinos");tabs.dataset.oficina=oficinaActual;tabs.replaceChildren();for(const [id,label] of [["","Todos"],...opciones]){const b=elem("button","",label);b.dataset.destino=id;b.setAttribute("aria-label",id?"Destino "+label:"Todos los destinos");b.setAttribute("aria-pressed",String(!id));tabs.append(b)}
  for(const el of [$("formExtra").elements.destino,$("destinoHorario")]){el.replaceChildren();for(const [id,label] of opciones){const opt=elem("option","",label);opt.value=id;el.append(opt)}}
  const gps=$("gpsEnlaces");gps.replaceChildren();
  for(const e of (Array.isArray(d.estaciones)?d.estaciones:[])){
