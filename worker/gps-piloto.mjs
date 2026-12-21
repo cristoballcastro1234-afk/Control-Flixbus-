@@ -35,6 +35,23 @@ function destinoCiudad(name){
  const city=canon(name);
  return ({"santiago":"stgo","santiago de chile":"stgo","curico":"cur","santa cruz":"scrz","san fernando":"sanf","rancagua":"rgua","valdivia":"valdivia","puerto montt":"pmontt"})[city]||null;
 }
+// La lista contiene únicamente las paradas posteriores a la oficina actual.
+// San Borja no comparte identidad con Terminal Sur.
+const porId=new Map(Object.entries(ESTACIONES).map(([o,s])=>[s.id,o]));
+const ciudades={sanfernando:"sanf",santiago:"stgo",curico:"cur",rancagua:"rgua",santacruz:"scrz"};
+function recorrido(later,oficina,destino,terminal,fecha){
+ const via=[];
+ for(const {stop} of later.slice(0,-1)){
+  const o=porId.get(stop.id);
+  if(o&&o!==oficina&&!via.includes(o))via.push(o);
+ }
+ const fin=later.at(-1),oficinaFinal=porId.get(fin.stop.id);
+ const hasta=oficinaFinal&&oficinaFinal!==oficina&&ciudades[oficinaFinal]===destino&&
+  (destino!=="stgo"||terminal==="sur")?oficinaFinal:null;
+ const llegada=hasta&&chile(fin.arrival?.scheduled);
+ const horaFinal=llegada?.fecha===fecha?llegada.hora:null;
+ return {via,hasta,horaFinal};
+}
 function desvio(call,fecha,now){
  const d=call?.deviation;
  if(!d||!["ACTUAL","ESTIMATED"].includes(d.deviation_type)||!Number.isFinite(d.deviation_seconds))return null;
@@ -87,8 +104,12 @@ export function normalizarEstacion(payload,oficina,now){
   if(terminal==="sur"&&final.id&&final.id!==ESTACIONES.santiago.id){descartar("terminal_incompatible");continue}
   // Sin terminal confirmado no se infiere que un servicio llegue a Terminal Sur.
   if(destino==="stgo"&&!terminal){descartar("terminal");continue}
-  const tipo=destino==="stgo"?(later.some(x=>x.stop?.code==="RNC")?"indirecto":"directo"):"";
-  rows.push({rideId:ride.id,destino,horaPlan:at.hora,tipo,terminal,
+  // Programado es una salida incluso si no hay posición ni estimaciones.
+  const ruta=recorrido(later,oficina,destino,terminal,fecha);
+  const indirecto=ruta.via.some(o=>o==="sanfernando"||o==="rancagua")||
+   later.slice(0,-1).some(x=>!x.stop.id&&x.stop.code==="RNC");
+  const tipo=destino==="stgo"?(indirecto?"indirecto":"directo"):"";
+  rows.push({rideId:ride.id,destino,horaPlan:at.hora,tipo,terminal,...ruta,
    llegada:desvio(origin.arrival,fecha,now),salida:desvio(origin.departure,fecha,now),gps:!!ride.location?.coordinates});
  }
  if(new Set(rows.map(x=>x.rideId)).size!==rows.length)throw Error("IDs repetidos del proveedor");
@@ -161,7 +182,7 @@ function asignarHorarios(nuevos,base,turnos,prev){
   const slot={rideId,destino,horaPlan,tipo,terminal,slotIndex};
   reservas.set(rideId,slot);
   usados.add(clave(slot));
-  visibles.push({...slot,llegada:r.llegada||null,salida:r.salida||null,gps:r.gps===true});
+  visibles.push({...slot,via:r.via??[],hasta:r.hasta??null,horaFinal:r.horaFinal??null,llegada:r.llegada||null,salida:r.salida||null,gps:r.gps===true});
  }
  if(reservas.size>600)throw Error("Demasiados cambios");
  return {visibles,reservas:[...reservas.values()]};
@@ -225,8 +246,8 @@ export function escrituraAutorizada(env,oficina){
 // El lote pendiente solo contiene una huella de la programación del día.
 // Cambiar una estimación o el orden de la respuesta no reinicia la comprobación.
 async function huellaDiaria(programa){
- const salidas=programa.visibles.map(({rideId,destino,horaPlan,tipo,terminal})=>
-  [rideId,destino,horaPlan,tipo,terminal]);
+ const salidas=programa.visibles.map(({rideId,destino,horaPlan,tipo,terminal,via,hasta,horaFinal})=>
+  [rideId,destino,horaPlan,tipo,terminal,via,hasta,horaFinal]);
  const contenido=JSON.stringify([programa.estacion,programa.fecha,salidas]);
  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(contenido));
  return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
@@ -347,14 +368,20 @@ async function sincronizarOficina(env,oficina,db,now,from,to,minutos){
 // aumentar el número de peticiones por terminal. Ignorar el cron anterior
 // durante la propagación del cambio de configuración.
 const turnosGPS=["sanfernando","santiago","curico","rancagua","santacruz"];
+// No se interrumpe la consulta nocturna. Al cambiar de fecha se reservan
+// dos vueltas rápidas para confirmar el programa del día que empieza.
+function frecuencia(hora,minutos){
+ if(minutos===10)return 10;
+ return hora<"00:10"||(hora>="05:00"&&hora<"21:40")?5:10;
+}
 export function oficinaProgramada(event,now,minutos=5){
  if(minutos!==5&&minutos!==10)return null;
- const paso=minutos/turnosGPS.length;
- const cron=paso===1?"* * * * *":"*/2 * * * *";
+ const cron=minutos===5?"* * * * *":"*/2 * * * *";
  const ts=event?.scheduledTime;
  if(event?.cron!==cron||!Number.isSafeInteger(ts)||ts>now||now-ts>=60000)return null;
  const local=chile(ts);
- if(!local||local.hora<"05:30"||local.hora>"21:40"||chile(now).hora>"21:40")return null;
+ if(!local||local.fecha!==chile(now)?.fecha)return null;
+ const paso=frecuencia(local.hora,minutos)/turnosGPS.length;
  const minuto=Math.floor(ts/60000);
  if(minuto%paso!==0)return null;
  return turnosGPS[(minuto/paso)%turnosGPS.length];
@@ -386,7 +413,7 @@ export default {
    return;
   }
   const [from,to]=rangoDiaChile(now);
-  try{await sincronizarOficina(env,oficina,bases[oficina],now,from,to,minutos)}
+  try{await sincronizarOficina(env,oficina,bases[oficina],now,from,to,frecuencia(chile(event.scheduledTime).hora,minutos))}
   catch(e){
    // No registrar mensajes de fetch, URLs, respuestas, excepciones SQL o claves.
    if(e?.pausa){

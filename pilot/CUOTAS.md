@@ -13,29 +13,29 @@ El repositorio permite estimar el consumo. Para confirmarlo hacen falta las mét
 
 ## Escenarios con una pestaña visible por usuario
 
-Ventana de 05:30 a 21:40 en Chile continental, 970 minutos. Las cifras son aproximaciones sin reconexiones extraordinarias. El sitio puede usarse fuera de esa ventana, lo que aumenta el consumo. Las consultas de reconciliación con y sin WebSocket son escenarios excluyentes.
+Día de 24 horas con una pestaña visible por persona. Las consultas de reconciliación con y sin WebSocket son escenarios excluyentes.
 
 | Concepto | 6 usuarios | 22 usuarios |
 |---|---:|---:|
-| Reconciliaciones cada 120 s con WebSocket | 2.910 | 10.670 |
-| Reconciliaciones cada 60 s sin WebSocket | 5.820 | 21.340 |
-| Aperturas WebSocket, hasta 98 por usuario contando renovación cada 10 min | 588 | 2.156 |
-| GET al abrir o renovar el socket, hasta | 588 | 2.156 |
-| Pings de aplicación cada 30 s, antes de la relación 20 a 1 | 11.640 | 42.680 |
-| GET por 195 cambios GPS si cada uno genera un aviso por oficina y usuario | 1.170 | 4.290 |
+| Reconciliaciones cada 120 s con WebSocket | 4.320 | 15.840 |
+| Reconciliaciones cada 60 s sin WebSocket | 8.640 | 31.680 |
+| Aperturas WebSocket con renovación cada 10 min | 864 | 3.168 |
+| GET al abrir o renovar el socket | 864 | 3.168 |
+| Pings de aplicación cada 30 s antes de la relación 20 a 1 | 17.280 | 63.360 |
+| GET por 245 cambios GPS si cada uno genera un aviso por oficina y usuario | 1.470 | 5.390 |
 
 La captura del piloto de las 14:25 del 20 de diciembre muestra 27 ms de CPU y 822 ms de tiempo total en una ejecución que agrupaba las cinco estaciones. La ejecución terminó correctamente. Cloudflare admite excesos ocasionales, pero el límite documentado en Free es 10 ms de CPU por ejecución y pueden producirse cortes si se supera repetidamente.
 
-La nueva configuración local distribuye el trabajo. El cron se ejecuta cada minuto, 1.440 veces por día UTC, con un solo disparador. Cada estación conserva su turno cada cinco minutos. Entre 05:30 y 21:40 de Chile corresponden como máximo 195 consultas para San Fernando y 194 para cada otra oficina, **971 consultas al proveedor por jornada** en condiciones normales. Revisar las cuotas externas de FlixBus. Cada ejecución activa hace como máximo una petición al proveedor, dos lecturas centrales de control, hasta cuatro llamadas D1 de la oficina y un aviso a Durable Objects. La segunda confirmación utiliza el siguiente turno normal y no depende del número de usuarios. La pausa por acceso o cuota afecta a las cinco oficinas.
+Un solo disparador se ejecuta cada minuto. La consulta es cada cinco minutos por oficina de 05:00 a 21:39 y de 00:00 a 00:09, y cada diez minutos el resto del día. Son 1.010 minutos rápidos y 430 minutos de ahorro. La doble confirmación usa la siguiente consulta programada. Los límites del proveedor son independientes. Los errores 401, 403 o 429 pausan las cinco estaciones.
 
-| Frecuencia por terminal | Invocaciones del cron por día UTC | Consultas GPS por jornada chilena | GET por avisos GPS con 22 usuarios, hasta |
+| Frecuencia por terminal | Invocaciones del cron por día UTC | Consultas GPS por jornada chilena de 24 h | GET por avisos GPS con 22 usuarios |
 |---|---:|---:|---:|
-| 5 min, predeterminada | 1.440 | 971 | 4.290 |
-| 10 min, opcional | 720 | 486 | 2.156 |
+| 5 y 10 min, predeterminada | 1.440 | 1.225 | 5.390 |
+| 10 min, opcional | 720 | 720 | 3.168 |
 
-El modo de diez minutos programa 98 lecturas en San Fernando y 97 en cada otra estación. Reduce el trabajo total, pero por sí solo no cambia el límite de CPU por ejecución. Cada refresco GPS con carreras ya identificadas omite los dos listados D1 de turnos y horarios. La incorporación de una carrera nueva vuelve a consultar ambos para proteger las anotaciones. Las respuestas incompletas se rechazan antes de cargar esos listados.
+En el cambio de hora, una jornada local puede durar 23 o 25 horas. Cada refresco GPS con carreras ya identificadas omite los dos listados D1 de turnos y horarios. La incorporación de una carrera nueva vuelve a consultar ambos para proteger las anotaciones. Las respuestas incompletas se rechazan antes de cargar esos listados.
 
-Con 22 pestañas conectadas, 10.670 + 2.156 + 2.156 + 4.290 + 1.440 + 2 suman **20.714** solicitudes de referencia, incluyendo cron y limpieza como margen. Añadir los GET iniciales, navegación, login, recursos, actividad, reconexiones, cambios manuales y carga del resto de la cuenta. Por ejemplo, 1.000 guardados separados con 22 usuarios en la misma oficina podrían añadir hasta 24.000 solicitudes en condiciones normales, contando cada POST, actualización propia y hasta 22 GET por aviso. Con el intervalo opcional, la misma referencia sin guardados sería de 17.860 solicitudes. El cálculo no es un techo ante errores.
+Con 22 pestañas conectadas, 15.840 + 3.168 + 3.168 + 5.390 + 1.440 + 2 suman **29.008** solicitudes de referencia, incluyendo cron y limpieza como margen. Añadir los GET iniciales, navegación, login, recursos, actividad, reconexiones, cambios manuales y carga del resto de la cuenta. Por ejemplo, 1.000 guardados separados con 22 usuarios en la misma oficina podrían añadir hasta 24.000 solicitudes en condiciones normales, contando cada POST, actualización propia y hasta 22 GET por aviso. Con el intervalo opcional, la misma referencia sin guardados sería de 26.066 solicitudes. El cálculo no es un techo ante errores.
 
 **D1 puede agotarse antes que Workers.** Si 22.000 recargas completas leen 200 filas cada una, serían 4,4 millones de filas antes de las demás operaciones. Es un ejemplo de sensibilidad, no una medición. El tablero emplea la revisión ligera, omite la lectura del respaldo cuando hay programación oficial y recibe la telemetría en la misma respuesta. Una consulta GPS idéntica actualiza la marca de frescura sin provocar 22 recargas.
 
