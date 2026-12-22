@@ -118,17 +118,22 @@ test("Recorrido y terminal se distinguen por separado en las cinco oficinas",()=
  const via={...directo,tipo:"indirecto",terminal:"sur",via:["San Fernando","Terminal de Rancagua"]};
  for(const o of ["sanfernando","santiago","curico","rancagua","santacruz"]){
   assert.deepEqual({...ruta(o,directo)},{tipo:"directo",terminal:"san-borja",detalle:""});
-  assert.deepEqual({...ruta(o,via)},{tipo:"indirecto",terminal:"sur",detalle:"Vía San Fernando → Terminal de Rancagua"});
+  assert.deepEqual({...ruta(o,via)},{tipo:"indirecto",terminal:"sur",detalle:"San Fernando – Rancagua Terminal"});
   assert.equal(buscar("directo",via),false);
   assert.equal(buscar("Indirecto",via),true);
   assert.equal(buscar("San Borjas",directo),true);
   assert.equal(buscar("Rancagua",via),true);
+  assert.equal(buscar("Terminal de Rancagua",via),true);
+  assert.equal(buscar("Rancagua Terminal",via),true);
   assert.equal(ruta(o,{...via,via:[],oficial:false}).detalle,"Paradas sin confirmar");
  }
+ assert.equal(ruta("curico",{...via,via:["San Fernando"]}).detalle,"San Fernando");
+ assert.equal(ruta("sanfernando",{...via,via:["Terminal de Rancagua"]}).detalle,"Rancagua Terminal");
+ assert.equal(ruta("santiago",{destino:"cur",via:[...via.via].reverse()}).detalle,"Rancagua Terminal – San Fernando");
  assert.equal(ruta("curico",{...via,via:[]}).detalle,"Paradas sin confirmar");
  assert.equal(ruta("santacruz",{destino:"stgo",manual:true}).detalle,"Terminal sin confirmar");
  assert.deepEqual({...ruta("santiago",{destino:"cur",via:["San Fernando"]})},
-  {tipo:"indirecto",terminal:"",detalle:"Vía San Fernando"});
+  {tipo:"indirecto",terminal:"",detalle:"San Fernando"});
  assert.equal(ruta("santiago",{destino:"cur",oficial:true,via:[]}).tipo,"");
 });
 

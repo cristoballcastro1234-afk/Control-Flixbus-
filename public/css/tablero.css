@@ -99,9 +99,14 @@ h3{font-size:19px;letter-spacing:-.42px;font-weight:665;gap:7px}
  container-type:inline-size;min-width:0;padding:14px 14px 6px
 }
 .service+.service{margin-top:9px}
-.service.arrived,.service.sent{--surface:#dfedd6;--stroke:#a1c197;--accent:#609254;--text:#2a5629;--tag:#c0deb1}
+.service.future{--surface:#f5f4e8;--stroke:#c5c9b7;--accent:#919d87;--text:#485444;--tag:#e3e6d9}
+.service.arrived{--surface:#e2edd9;--stroke:#a1c197;--accent:#609254;--text:#2a5629;--tag:#c0deb1}
+.service.sent,.service.missing{--surface:#bfe3cd;--stroke:#79b596;--accent:#176544;--text:#fff;--tag:#155b3d}
+.service[data-status=despachado] .signal{font-weight:720;min-width:min-content}
+.service[data-status=despachado] .brief{color:#174a35;font-weight:610}
+.service.missing .estado-detalle{background:#fff0c9;color:#733d07;font-weight:680;padding:4px 7px;border-radius:5px}
 .service.next{--surface:#dbe9ed;--stroke:#aac6ce;--accent:#598da4;--text:#244f61;--tag:#bfdbe4}
-.service.late,.service.missing{--surface:#f4e7c8;--stroke:#d4bc86;--accent:#c58732;--text:#71430d;--tag:#f2d397}
+.service.late{--surface:#f4e7c8;--stroke:#d4bc86;--accent:#c58732;--text:#71430d;--tag:#f2d397}
 .service.cancel{--surface:#eeddd4;--stroke:#d7b5a7;--accent:#a96454;--text:#743426;--tag:#e6c2b7}
 .first{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}
 .time{display:flex;align-items:start;flex-direction:column;gap:2px;min-height:46px}
@@ -119,7 +124,7 @@ h3{font-size:19px;letter-spacing:-.42px;font-weight:665;gap:7px}
 .ruta-terminal{padding:3px 7px;border-radius:5px;font-size:.96em}
 .ruta-terminal.sur{color:#173e5c;background:#d3e6f4;box-shadow:inset 0 0 0 1px #a6c4db}
 .ruta-terminal.san-borja{color:white;background:#633f7c}
-.ruta-paradas{flex-basis:100%;font-size:.94em;font-weight:580;color:#34483a;line-height:1.35}
+.ruta-paradas{flex-basis:100%;font-size:1em;font-weight:760;color:#20382a;line-height:1.3;text-wrap:balance}
 .large .ruta-intermedia{font-size:17px}
 #viajeRuta{margin:12px 0;font-size:16px}
 .signal,.badge{font-size:12.5px;gap:5px;font-weight:620;line-height:1.2;padding:7px 9px;background:var(--tag);color:var(--text);border-radius:8px;max-width:139px}
@@ -612,6 +617,7 @@ summary{cursor:pointer;font-weight:600;line-height:1.5}
  .large .fila .first :is(.signal,.open){justify-self:stretch}
 }
 @media print{
+ .service[data-status=despachado] .signal{color:#173f2e;background:transparent;border:1px solid}
  .ruta-intermedia .ruta-terminal{color:#222;background:transparent;border:1px solid;box-shadow:none}
  .tools,.no-print,button:not(.metric):not(.time),.filters,#mobileHistory,.summary #fold,.lower,#conexion,.under,.marks,.box,.last,dialog,#snack,.saving-mark{display:none!important}
  .summary #totals{display:grid!important}

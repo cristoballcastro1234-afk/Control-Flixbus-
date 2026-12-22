@@ -281,11 +281,18 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   await movil.locator(fila+" .marks button").first().click();
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaLlegada]")?.value,fila);
   assert.ok(await pc.locator(fila+" .marks button").last().isVisible());
+  const fondo=()=>pc.locator(fila).evaluate(el=>getComputedStyle(el).backgroundColor);
+  const enTerminal=await fondo();
+  assert.equal(await pc.locator(fila+" .tag").innerText(),"En terminal");
   assert.ok(await movil.locator(fila).isVisible());
   await movil.locator(fila+" .marks button").last().click();
   await movil.locator(fila).waitFor({state:"hidden"});
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaReal]")?.value,fila);
   assert.ok(await pc.locator(fila).isVisible());
+  const despachado=await fondo();
+  assert.notEqual(despachado,enTerminal);
+  assert.equal(await pc.locator(fila+" .tag").innerText(),"Despachado");
+  assert.equal(await pc.locator(fila+" .estado-detalle").innerText(),"Falta máquina");
   await comprobarDiaPC();
   const llegada=await pc.locator(fila+" [name=horaLlegada]").inputValue();
   const salida=await pc.locator(fila+" [name=horaReal]").inputValue();
@@ -306,6 +313,9 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="123",fila);
   await pc.reload();
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="123",fila);
+  assert.equal(await fondo(),despachado);
+  assert.equal(await pc.locator(fila+" .tag").innerText(),"Despachado");
+  assert.doesNotMatch(await pc.locator(fila+" .estado-detalle").innerText(),/Falta/);
   for(const width of [1440,760]){
    await pc.setViewportSize({width,height:900});
    assert.equal(await pc.locator(".fila:visible").count(),2);

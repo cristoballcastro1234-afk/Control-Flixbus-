@@ -143,7 +143,7 @@ function datosRuta(r){
  const tipo=via.length?"indirecto":["directo","indirecto"].includes(r.tipo)?r.tipo:"";
  const terminal=r.destino==="stgo"&&["sur","san-borja"].includes(r.terminal)?r.terminal:"";
  let detalle="";
- if(via.length)detalle="Vía "+via.join(" → ");
+ if(via.length)detalle=via.map(p=>p==="Terminal de Rancagua"?"Rancagua Terminal":p).join(" – ");
  else if(tipo==="indirecto")detalle="Paradas sin confirmar";
  if(r.destino==="stgo"&&!terminal)detalle=[detalle,"Terminal sin confirmar"].filter(Boolean).join(" · ");
  return {tipo,terminal,detalle};
@@ -542,10 +542,10 @@ function updateRow(n,r,first,isNext){
   tone="cancel";label=r.eliminado?"Retirado":"Cancelado";symbol="cancel";detail=r.motivo||"";
  }else if(out){
   const falta=[!String(r.busNum||"").trim()&&"máquina",!r.horaLlegada&&"llegada"].filter(Boolean);
-  tone=falta.length?"missing":"sent";label=falta.length?"Faltan datos":"Despachado";symbol=falta.length?"info":"done";
-  detail=falta.length?"Falta "+falta.join(" y "):delay(r)>0?delay(r)+" min de atraso":"Salida registrada";
+  tone=falta.length?"missing":"sent";label="Despachado";symbol="done";
+  detail=falta.length?(falta.length>1?"Faltan ":"Falta ")+falta.join(" y "):delay(r)>0?delay(r)+" min de atraso":"Salida registrada";
  }else if(r.horaLlegada){
-  tone="arrived";label="En terminal";symbol="done";
+  tone="arrived";label="En terminal";symbol="bus";
   if(st==="atrasado")detail=minutes(horaChile())-minutes(r.horaPlan)+" min de atraso";
  }else if(st==="atrasado"){
   tone="late";label=minutes(horaChile())-minutes(r.horaPlan)+" min de atraso";
@@ -685,7 +685,7 @@ function buscarRegistro(r){
  const q=normalizarBusqueda(search).replace(/borjas$/,"borja");
  const {tipo,terminal,detalle}=datosRuta(r);
  if(q==="directo"||q==="indirecto")return tipo===q;
- return [DEST[r.destino],r.horaPlan,r.busNum,tipo,terminal&&TERMINALES[terminal],detalle,...(r.pasos||[]).map(p=>p.busNum)]
+ return [DEST[r.destino],r.horaPlan,r.busNum,tipo,terminal&&TERMINALES[terminal],detalle,...(r.via||[]),...(r.pasos||[]).map(p=>p.busNum)]
   .some(value=>normalizarBusqueda(value||"").includes(q));
 }
 function abrirOpciones(k){
