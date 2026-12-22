@@ -227,6 +227,16 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   const [pc,movil]=pages;
   for(const page of pages){
    await page.locator(".ruta-terminal.san-borja").first().waitFor({state:"visible"});
+   const tamano=page.locator("#size");
+   const letra=()=>page.locator(".fila:visible .hora").first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+   const inicial=await letra();
+   assert.equal(await tamano.getAttribute("aria-pressed"),"true");
+   assert.equal(await tamano.locator(".size-caption").textContent(),"Letra normal");
+   await tamano.click();
+   assert.ok(await letra()<inicial);
+   assert.equal(await tamano.locator(".size-caption").textContent(),"Letra grande");
+   await tamano.click();
+   assert.equal(await letra(),inicial);
    assert.equal(await page.locator(".ruta-terminal.sur").first().innerText(),"Terminal Sur");
    assert.equal(await page.locator(".ruta-tipo.directo").first().innerText(),"Directo");
    assert.equal(await page.locator(".ruta-tipo.indirecto").first().innerText(),"Indirecto");
@@ -263,6 +273,7 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   await pc.waitForFunction(sel=>document.querySelector(sel)?.value==="33",input);
   await pc.selectOption("#oficinaSelect","santacruz");
   await pc.waitForFunction(()=>document.querySelector("#oficinaNombre")?.textContent==="Santa Cruz");
+  assert.ok(await pc.locator("body.large").isVisible());
   assert.equal(await pc.locator(".fila").count(),0);
   await pc.click("#horarios");
   assert.deepEqual(await pc.locator("#destinoHorario option").evaluateAll(ops=>ops.map(o=>o.value)),["stgo"]);
