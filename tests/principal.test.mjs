@@ -41,7 +41,7 @@ before(async()=>{
    serviceBindings:{ASSETS:req=>{
     const path=new URL(req.url).pathname;
     if(path==="/favicon.ico")return new Response(readFileSync("public/favicon.ico"),{headers:{"content-type":"image/x-icon"}});
-    const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/css/tablero.css":path,"/css/inter.woff":path}[path];
+    const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/css/tablero.css":path,"/css/inter.woff":path,"/css/horas.woff":path}[path];
     if(!file)return new Response("",{status:404});
     const type=file.endsWith(".woff")?"font/woff":file.endsWith(".html")?"text/html":file.endsWith(".js")?"text/javascript":"text/css";
     return new Response(readFileSync("public"+file),{headers:{"content-type":type+"; charset=utf-8"}});
@@ -231,10 +231,10 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
    const letra=()=>page.locator(".fila:visible .hora").first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
    const inicial=await letra();
    assert.equal(await tamano.getAttribute("aria-pressed"),"true");
-   assert.equal(await tamano.locator(".size-caption").textContent(),"Letra normal");
+   assert.equal(await tamano.locator(".size-caption").textContent(),"Reducir letra");
    await tamano.click();
    assert.ok(await letra()<inicial);
-   assert.equal(await tamano.locator(".size-caption").textContent(),"Letra grande");
+   assert.equal(await tamano.locator(".size-caption").textContent(),"Agrandar letra");
    await tamano.click();
    assert.equal(await letra(),inicial);
    assert.equal(await page.locator(".ruta-terminal.sur").first().innerText(),"Terminal Sur");
@@ -245,8 +245,15 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   assert.deepEqual(horas,[...horas].sort());
   assert.ok(new Set(await movil.locator(".fila:visible").evaluateAll(rs=>rs.map(r=>r.dataset.destino))).size>1);
   assert.ok(await movil.locator("#mobileHistory").isVisible());
-  assert.ok(await movil.locator("#expand").isVisible());
-  assert.ok(await movil.locator(".fila.compact .open:visible").count()>0);
+  // No hay que abrir una ficha para consultar o registrar una hora.
+  assert.equal(await movil.locator(".fila .open:visible").count(),0);
+  for(const name of ["busNum","horaLlegada","horaReal"]){
+   assert.equal(await movil.locator('.fila [name="'+name+'"]:visible').count(),horas.length);
+  }
+  for(const page of pages){
+   assert.equal(await page.locator("header .coach").count(),1);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }
   assert.equal(await movil.locator(".ir-pendiente:visible").count(),0);
   assert.equal(await pc.locator(".ir-pendiente:visible").count(),3);
   async function comprobarDiaPC(){
@@ -313,6 +320,10 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   assert.ok(await movil.locator("#mobileHistory").isVisible());
   assert.equal(await movil.locator(".fila:visible").count(),1);
   await movil.setViewportSize({width:390,height:900});
+  await movil.fill("#buscar","0830");
+  assert.ok(await movil.locator(fila).isVisible());
+  await movil.fill("#buscar","");
+  assert.ok(await movil.locator(fila).isHidden());
   await movil.click("#salidasAnteriores");
   assert.ok(await movil.locator(fila).isVisible());
   // Corregir el número de máquina desde el historial mantiene la ficha al escribir.
@@ -348,6 +359,38 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   await movil.click("#formExtra .primary");
   await pc.locator(".fila .hora",{hasText:"09:15"}).waitFor({state:"visible"});
   assert.ok(await movil.locator(".fila .hora",{hasText:"09:15"}).isVisible());
+  // Solo Miniflare. Dos horarios del mismo viaje y otro simultáneo sin vínculo.
+  const hoy=(await api("turnos?oficina=santiago",admin)).fecha;
+  const slotIndex=700000000019;
+  for(const [oficina,horaPlan,via] of [["santiago","18:00",["rancagua"]],["rancagua","19:25",[]]]){
+   const viaje={rideId:"prueba-enlace",destino:"cur",slotIndex,horaPlan,tipo:"",terminal:"",via};
+   const reservas=[viaje,{...viaje,slotIndex:slotIndex+1,rideId:"prueba-distinto-"+oficina}];
+   const doc={estacion:ESTACIONES[oficina].id,fecha:hoy,actualizado:Date.now()-1000,
+    reservas,ausencias:[],visibles:reservas.map(r=>({...r,llegada:null,salida:null,gps:false}))};
+   await dbs[oficina].prepare("UPDATE piloto SET validado=?").bind(doc.actualizado).run();
+   await dbs[oficina].prepare("INSERT OR REPLACE INTO programacion_oficial VALUES(1,?,?)").bind(hoy,JSON.stringify(doc)).run();
+  }
+  await pc.goto(base+"/?oficina=rancagua");
+  const destino='.ride[data-key="cur:'+slotIndex+'"]';
+  const otro='.ride[data-key="cur:'+(slotIndex+1)+'"]';
+  await pc.waitForFunction(()=>document.querySelector("#estadoConexion")?.textContent.includes("En tiempo real"));
+  await pc.locator(destino+" .gps-line").waitFor({state:"visible"});
+  assert.match(await pc.innerText(destino+" .gps-line"),/Programado/);
+  await api("turnos?oficina=santiago",admin,{accion:"editar",destino:"cur",slotIndex,fecha:hoy,
+   cambios:{busNum:"368",horaLlegada:"17:51",horaReal:"18:20"}});
+  await pc.locator(destino+" .copy").waitFor({state:"visible"});
+  assert.match(await pc.innerText(destino+" .paso-oficina"),/20 min de atraso/);
+  assert.ok(await pc.locator(otro+" .previous").isHidden());
+  await pc.click(destino+" .time");
+  assert.match(await pc.innerText("#viajeMarcas"),/Santiago · Terminal Sur/);
+  assert.match(await pc.innerText("#viajeMarcas"),/Máquina N° 368/);
+  await pc.click("#dlgRecorrido .volver-tablero");
+  await pc.click(destino+" .copy");
+  await pc.waitForFunction(()=>document.querySelector("#conexion").dataset.state==="ok");
+  await pc.reload();
+  await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="368",destino);
+  assert.equal(await pc.inputValue(destino+" [name=horaReal]"),"");
+  assert.equal(await pc.inputValue(otro+" [name=busNum]"),"");
   assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 });

@@ -2,64 +2,86 @@
 <html lang="es-CL">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#304f38">
+<meta name="theme-color" content="#163c31">
 <title>Control de buses | FlixBus</title>
 <link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico?v=flix-1">
-<link rel="stylesheet" href="/css/tablero.css?v=3-salidas-1">
-<script src="/js/tablero.js?v=3-salidas-1" defer></script>
+<link rel="stylesheet" href="/css/tablero.css?v=4-anden-1">
+<script src="/js/tablero.js?v=4-anden-1" defer></script>
 </head>
 <body class="large">
 <header class="top">
- <div class="wrap navbar">
-  <div class="identity"><span class="mark" data-icon="bus"></span><div class="brand">FLIXBUS<small>Control de operaciones</small></div></div>
-  <div class="tools">
-   <button id="size" aria-pressed="true"><span class="aa" aria-hidden="true">Aa</span><span class="size-caption">Letra normal</span></button>
-   <button id="actividad" data-do="activity"><span data-icon="history"></span>Actividad de hoy</button>
-   <button id="horarios" hidden>Horarios de respaldo</button>
-   <button id="imprimir" data-do="print"><span data-icon="print"></span>Imprimir</button>
-   <button id="aprender" class="teach"><span data-icon="help"></span>Cómo marcar</button>
-   <button id="cuenta" aria-haspopup="dialog"><span data-icon="menu"></span>Menú</button>
+ <div class="wrap band">
+  <div class="identity">
+   <svg class="coach" aria-hidden="true" viewBox="0 0 206 68" fill="none">
+    <defs>
+     <linearGradient id="cristal" x2=".3" y2="1">
+      <stop stop-color="#394451"/><stop offset=".6" stop-color="#171e26"/><stop offset="1" stop-color="#0b141c"/>
+     </linearGradient>
+     <linearGradient id="carroceria" x2="0" y2="1">
+      <stop stop-color="#e1fa74"/><stop offset=".5" stop-color="#b1dc2f"/><stop offset="1" stop-color="#97ca1e"/>
+     </linearGradient>
+     <g id="rueda">
+      <circle r="8.4" fill="#10171e" stroke="#acc2b5" stroke-width=".9"/>
+      <circle r="5.2" fill="#ccd2d2"/><circle r="3.6" fill="#56616b"/><circle r="1.9" fill="#f4f3e9"/>
+     </g>
+    </defs>
+    <path d="M2 54V12Q2 6 9 6L143 2Q172 1 179 3Q188 5 194 24L201 50Q203 57 198 59H12Q2 59 2 54Z" fill="url(#carroceria)" stroke="#edf6dd" stroke-width="1.8"/>
+    <path d="M2 54V12Q2 6 9 6L78 4L67 9L78 12L67 18L79 22L68 30L77 35L68 41L79 47L71 49L79 52L69 54L76 59H12Q2 59 2 54Z" fill="#f8f6f1"/>
+    <path d="M2 53V40L25 35L52 30L67 32L52 36L74 40L67 43L78 47L72 48L81 52L74 53L83 58H69L52 44L38 42L21 48L4 56Z" fill="#df3440"/>
+    <path d="M2 43V12Q2 6 8 6L37 5L32 9L36 15L29 22L33 24L28 25L32 28L25 31L29 33L18 38Z" fill="#1959bd"/>
+    <path d="M14.5 20L16.6 26H23L18 30L19.8 36L14.5 32.6L9 36L11.1 30L6 26H12.4Z" fill="white"/>
+    <path d="M6 10Q6 8 11 8L150 4Q161 15 165 20L9 23Q6 23 6 19ZM59 35L157 33Q163 33 167 43H65Q59 43 59 39Z" fill="url(#cristal)"/>
+    <path d="M149 3L174 3Q186 3 192 22L198 42L175 39L166 26Z" fill="url(#cristal)"/>
+    <path d="M147 3Q155 5 168 31Q172 39 177 39L198 43" stroke="#e3ece0" stroke-width="2"/>
+    <path d="M35 8V22M61 7V22M86 6V21M111 5V21M137 4V20M91 35V43M126 34V43M179 40V58" stroke="#74817e" stroke-width="1" opacity=".45"/>
+    <path d="M188 21L199 23Q202 23 203 29" stroke="#e3ece0" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M189 45L200 48L201 52L192 49Z" fill="#fefefe"/>
+    <path d="M4 47H7V54H4Z" fill="#e61128"/>
+    <text x="91" y="31.6" fill="white" font-family="Arial,sans-serif" font-weight="bold" font-size="12" letter-spacing=".4">FLiXBUS</text>
+    <use href="#rueda" x="36" y="57"/><use href="#rueda" x="55" y="57"/><use href="#rueda" x="158" y="57"/>
+   </svg>
+   <span class="brand">Control <b>FlixBus</b></span>
   </div>
+  <nav aria-label="Herramientas">
+   <button id="size" aria-pressed="true"><b aria-hidden="true">Aa</b><span class="size-caption">Reducir letra</span></button>
+   <button id="verLlegadas" hidden><i data-icon="route"></i><span id="resumenLlegadas"></span></button>
+   <button id="actividad"><i data-icon="history"></i>Actividad de hoy</button>
+   <button id="horarios" hidden>Horarios de respaldo</button>
+   <button id="imprimir"><i data-icon="print"></i>Imprimir</button>
+   <button id="aprender" data-do="help"><i data-icon="help"></i>Cómo marcar</button>
+   <button id="cuenta" aria-haspopup="dialog"><i data-icon="menu"></i>Menú</button>
+  </nav>
  </div>
 </header>
 <main class="wrap">
- <div class="intro">
-  <div class="station-box">
+ <div class="mast">
+  <div class="source">
    <h1>Salidas desde <span id="oficinaNombre">…</span></h1>
    <label class="light no-print" id="etiquetaOficina" hidden>Cambiar oficina<span data-icon="down"></span><select id="oficinaSelect" aria-label="Cambiar oficina" hidden></select></label>
   </div>
-  <div class="date"><span class="longdate"><span data-icon="calendar"></span><span id="fecha"></span></span><span class="shortdate" id="fechaCorta"></span><strong><span data-icon="clock"></span><span id="reloj"></span></strong></div>
+  <div class="date"><span><i data-icon="calendar"></i><span class="long" id="fecha"></span><span class="short" id="fechaCorta"></span></span><time><i data-icon="clock"></i><span id="reloj"></span></time></div>
  </div>
  <div class="summary">
   <button id="fold" aria-expanded="false" aria-controls="totals">
-   <span><span data-icon="clock"></span><span id="pendientesMovil"></span></span>
-   <span><span data-icon="late"></span><span id="atrasosMovil"></span></span>
-   <span>Resumen <span data-icon="down"></span></span>
+   <span class="when"><span id="diaMovil"></span> <b id="horaMovil"></b></span>
+   <span id="atrasosMovil"></span>
+   <span>Resumen <i data-icon="down"></i></span>
   </button>
   <section id="totals" aria-label="Resumen del día">
-   <button class="metric" data-filter=""><span class="symbol" data-icon="bus"></span>Programados<b id="mTotal">—</b></button>
-   <button class="metric" data-filter="despachado"><span class="symbol" data-icon="done"></span>Despachados<b id="mSalida">—</b></button>
-   <button class="metric" data-filter="pendiente"><span class="symbol" data-icon="clock"></span>Por salir<b id="mPend">—</b></button>
-   <button class="metric late" data-filter="atrasado" title="Más de 5 minutos"><span class="symbol" data-icon="late"></span>Con atraso<b id="mAtraso">—</b></button>
-   <button class="metric" data-filter="cancelado"><span class="symbol" data-icon="cancel"></span>Cancelados<b id="mCancel">—</b></button>
-   <button class="metric" id="puntualidad"><span class="symbol" data-icon="frequency"></span>Puntualidad<b id="mPct">—</b></button>
+   <button class="metric" data-filter=""><i data-icon="bus"></i><b id="mTotal">—</b><span>Programados</span></button>
+   <button class="metric" data-filter="despachado"><i data-icon="done"></i><b id="mSalida">—</b><span>Despachados</span></button>
+   <button class="metric" data-filter="pendiente"><i data-icon="clock"></i><b id="mPend">—</b><span>Por salir</span></button>
+   <button class="metric" data-filter="atrasado" title="Más de 5 minutos"><i data-icon="late"></i><b id="mAtraso">—</b><span>Con atraso</span></button>
+   <button class="metric" data-filter="cancelado"><i data-icon="cancel"></i><b id="mCancel">—</b><span>Cancelados</span></button>
+   <button class="metric" id="puntualidad"><i data-icon="frequency"></i><b id="mPct">—</b><span>Puntualidad</span></button>
   </section>
  </div>
  <p id="otrasFilas" hidden></p>
- <section id="board" aria-labelledby="today">
-  <div class="caption">
-   <h2 id="today">Tablero del día</h2>
-   <div id="conexion" role="status" aria-live="polite">
-    <span data-icon="done"></span><span id="estadoConexion">Conectando…</span>
-    <button id="reintentar" hidden>Reintentar</button><button id="descartar" class="danger-text" hidden>Descartar pendientes</button>
-   </div>
-   <span id="gpsEnlaces" hidden></span>
-   <button class="incoming" id="verLlegadas" hidden><span data-icon="route"></span><span id="resumenLlegadas"></span><span data-icon="right"></span></button>
-  </div>
-  <div class="filters">
+ <section id="board" aria-label="Tablero del día">
+  <div class="tools">
    <div id="destinos" role="group" aria-label="Destino"></div>
-   <div class="field-search"><span data-icon="search"></span><input id="buscar" type="search" placeholder="Hora, máquina o ruta" aria-label="Buscar por hora, máquina, recorrido o terminal" autocomplete="off"></div>
-   <div class="state-select">
+   <label class="search"><i data-icon="search"></i><input id="buscar" type="search" placeholder="Buscar hora o máquina" aria-label="Buscar por hora, máquina, recorrido o terminal" autocomplete="off"></label>
+   <div class="choose">
     <select id="filtro" aria-label="Filtrar por estado">
      <option value="">Todo el día</option>
      <option value="proximas">Desde ahora</option>
@@ -70,19 +92,27 @@
      <option value="extras">Extras y otros</option>
      <option value="eliminado">Retirados</option>
     </select>
-    <span data-icon="down"></span>
+    <i data-icon="down"></i>
    </div>
-   <button class="extra" id="extra"><span data-icon="plus"></span>Bus extra</button>
+   <button class="extra light" id="extra"><span data-icon="plus"></span>Bus extra</button>
   </div>
-  <button id="mostrarDia" class="light no-print" hidden>Quitar filtros y ver todo el día</button>
+
   <div id="mobileHistory" hidden role="group" aria-label="Servicios del día">
    <button id="porCompletar" aria-pressed="true">Por salir</button>
    <button id="salidasAnteriores" aria-pressed="false">Salidas anteriores</button>
   </div>
-  <div class="source"><span id="gpsEstado" role="status" hidden></span><button id="cambiarOrigen" hidden></button></div>
+  <div class="caption">
+   <div id="conexion" role="status" aria-live="polite">
+    <i data-icon="done"></i><span id="estadoConexion">Conectando…</span>
+    <button id="reintentar" hidden>Reintentar</button><button id="descartar" class="danger-text" hidden>Descartar pendientes</button>
+   </div>
+   <span id="gpsEstado" role="status" hidden></span>
+   <span id="gpsEnlaces" hidden></span>
+   <button id="cambiarOrigen" hidden></button>
+   <button id="mostrarDia" hidden>Quitar filtros</button>
+  </div>
   <div id="tablero" aria-busy="true"><p class="empty">Cargando servicios…</p></div>
   <div class="lower">
-   <button id="expand" hidden aria-pressed="false"><span data-icon="list"></span><span id="expandText">Abrir todas las fichas</span></button>
    <button id="recover" hidden><span data-icon="reset"></span>Deshacer último cambio</button>
   </div>
  </section>
@@ -96,6 +126,8 @@
  <div class="dialog-head"><h2 id="usuario">Mi cuenta</h2><button data-close="dlgCuenta" class="close" aria-label="Cerrar">×</button></div>
  <div class="menu-items">
   <a href="/usuarios" class="option">Mi cuenta</a>
+  <button data-target="verLlegadas" class="option" hidden>Buses hacia esta oficina</button>
+  <button data-target="aprender" class="option">Cómo marcar un bus</button>
   <button data-target="actividad" class="option">Actividad de hoy</button>
   <button data-target="horarios" class="option" hidden>Horarios de respaldo</button>
   <button data-target="imprimir" class="option">Imprimir o guardar PDF</button>
