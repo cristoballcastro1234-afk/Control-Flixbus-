@@ -235,8 +235,20 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   assert.deepEqual(horas,[...horas].sort());
   assert.ok(new Set(await movil.locator(".fila:visible").evaluateAll(rs=>rs.map(r=>r.dataset.destino))).size>1);
   assert.ok(await movil.locator("#mobileHistory").isVisible());
+  assert.ok(await movil.locator("#expand").isVisible());
+  assert.ok(await movil.locator(".fila.compact .open:visible").count()>0);
   assert.equal(await movil.locator(".ir-pendiente:visible").count(),0);
   assert.equal(await pc.locator(".ir-pendiente:visible").count(),3);
+  async function comprobarDiaPC(){
+   const filas=await pc.locator(".fila:visible").count();
+   assert.ok(filas>0);
+   assert.ok(await pc.locator("#expand").isHidden());
+   assert.equal(await pc.locator(".fila .open:visible").count(),0);
+   for(const campo of ["busNum","horaLlegada","horaReal"]){
+    assert.equal(await pc.locator('.fila [name="'+campo+'"]:visible').count(),filas);
+   }
+  }
+  await comprobarDiaPC();
   const input="#field-stgo-"+(await pc.locator('.fila[data-destino="stgo"]').first().getAttribute("data-key")).split(":")[1]+"-busNum";
   await pc.fill(input,"22");
   await pc.locator("#buscar").focus();
@@ -268,11 +280,16 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   const fila='.fila[data-key="'+k+'"]';
   await movil.locator(fila+" .marks button").first().click();
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaLlegada]")?.value,fila);
+  assert.ok(await pc.locator(fila+" .marks button").last().isVisible());
   assert.ok(await movil.locator(fila).isVisible());
   await movil.locator(fila+" .marks button").last().click();
   await movil.locator(fila).waitFor({state:"hidden"});
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=horaReal]")?.value,fila);
   assert.ok(await pc.locator(fila).isVisible());
+  await comprobarDiaPC();
+  const llegada=await pc.locator(fila+" [name=horaLlegada]").inputValue();
+  const salida=await pc.locator(fila+" [name=horaReal]").inputValue();
+  assert.ok(await pc.locator(fila+" .marks").isHidden());
   assert.equal(await movil.locator(".fila:visible").count(),1);
   await movil.setViewportSize({width:890,height:390});
   assert.ok(await movil.locator("#mobileHistory").isVisible());
@@ -293,7 +310,10 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
    await pc.setViewportSize({width,height:900});
    assert.equal(await pc.locator(".fila:visible").count(),2);
    assert.ok(await pc.locator("#mobileHistory").isHidden());
-   assert.match(await pc.locator(fila).innerText(),/Máquina 123/);
+   await comprobarDiaPC();
+   assert.equal(await pc.locator(fila+" [name=busNum]").inputValue(),"123");
+   assert.equal(await pc.locator(fila+" [name=horaLlegada]").inputValue(),llegada);
+   assert.equal(await pc.locator(fila+" [name=horaReal]").inputValue(),salida);
    await pc.locator(".ir-pendiente:visible").click();
    assert.equal(await pc.evaluate(()=>document.activeElement.closest(".fila")?.querySelector(".hora").textContent),"08:45");
   }
@@ -301,6 +321,7 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   assert.equal(await pc.locator(".fila:visible").count(),1);
   await pc.click("#mostrarDia");
   assert.equal(await pc.locator(".fila:visible").count(),2);
+  await comprobarDiaPC();
   await movil.click("#extra");
   await movil.fill("#formExtra [name=horaPlan]","09:15");
   await movil.click("#formExtra .primary");

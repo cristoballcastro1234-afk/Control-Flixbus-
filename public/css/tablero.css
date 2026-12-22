@@ -471,6 +471,8 @@ dialog :is(select,input,textarea){background:var(--field)}
 .ir-pendiente:disabled{cursor:default;color:#dfebd9;background:#56765d}
 .ir-pendiente:not(:disabled):hover{background:#c6e79a}
 .dia-completo .lane-title{scroll-margin-top:6px}
+.dia-completo .signal{min-width:min-content}
+.dia-completo .fields{align-items:end}
 .dia-completo.single .lane+.lane{margin-top:14px}
 @media(max-width:1170px){
  .columns .lane-title{align-items:stretch;flex-direction:column}

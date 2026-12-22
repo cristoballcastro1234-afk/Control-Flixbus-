@@ -533,7 +533,9 @@ function createSection(d){
 function updateRow(n,r,first,isNext){
  const k=key(r),ref=r.horaPlan+" a "+DEST[r.destino];
  const queued=jobs.some(j=>key(j)===k);
- const active=expanded||expandedKeys.has(k)||first||printing||!!search||queued||n.row.contains(document.activeElement);
+ // En PC los datos deben quedar a la vista incluso después de guardar o recargar.
+ // Solo el celular resume las fichas para dejar espacio a la siguiente salida.
+ const active=!mobile.matches||printing||expanded||expandedKeys.has(k)||first||!!search||queued||n.row.contains(document.activeElement);
  const st=estado(r),out=!!r.horaReal,blocked=r.cancelado||r.eliminado;
  let tone="future",label="Programado",symbol="clock",detail="";
  if(blocked){
@@ -573,7 +575,9 @@ function updateRow(n,r,first,isNext){
  }
  const brief=[blocked||out||r.horaLlegada||tone==="late"?label:"",r.busNum?"Máquina "+r.busNum:"",r.horaLlegada?"Llegó "+r.horaLlegada:"",out?"Salió "+r.horaReal:"",detail&&detail!=="Salida registrada"?detail:"",!out&&!blocked?last:""].filter(Boolean).join(" · ");
  setText(n.summary,brief);n.brief.hidden=active||!brief;
- n.group.hidden=!active;n.marks.hidden=!active||blocked;
+ n.group.hidden=!active;
+ // Si ya se marcaron ambas horas, en PC basta con los campos visibles y editables.
+ n.marks.hidden=!active||blocked||(!mobile.matches&&!!r.horaLlegada&&out);
  for(const [name,f] of Object.entries(n.fields)){
   const val=r[name]||"";
   if(document.activeElement!==f.input&&f.input.value!==val)f.input.value=val;
@@ -618,6 +622,7 @@ function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEs
  const paneles=destinosPanel(),otros=all.some(r=>!paneles.includes(r.destino));
  if(!sections.size){$("tablero").replaceChildren();for(const d of [...paneles,"otros","todos"]){const s=createSection(d);sections.set(d,s);$("tablero").append(s.s)}}
  $("mobileHistory").hidden=!mobile.matches||printing;
+ $("expand").hidden=!mobile.matches||printing;
  $("mostrarDia").hidden=mobile.matches||printing||(!selected&&!search&&!filter);
  if(mobile.matches){
   const scope=all.filter(r=>!r.eliminado&&(!selected||selected===r.destino)),done=scope.filter(enHistorial).length;

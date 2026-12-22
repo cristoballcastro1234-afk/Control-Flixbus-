@@ -5,8 +5,8 @@
 <meta name="theme-color" content="#304f38">
 <title>Control de buses | FlixBus</title>
 <link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico?v=flix-1">
-<link rel="stylesheet" href="/css/tablero.css?v=3-rutas-1">
-<script src="/js/tablero.js?v=3-rutas-1" defer></script>
+<link rel="stylesheet" href="/css/tablero.css?v=3-dia-completo-1">
+<script src="/js/tablero.js?v=3-dia-completo-1" defer></script>
 </head>
 <body>
 <header class="top">
@@ -82,7 +82,7 @@
   <div class="source"><span id="gpsEstado" role="status" hidden></span><button id="cambiarOrigen" hidden></button></div>
   <div id="tablero" aria-busy="true"><p class="empty">Cargando servicios…</p></div>
   <div class="lower">
-   <button id="expand" aria-pressed="false"><span data-icon="list"></span><span id="expandText">Abrir todas las fichas</span></button>
+   <button id="expand" hidden aria-pressed="false"><span data-icon="list"></span><span id="expandText">Abrir todas las fichas</span></button>
    <button id="recover" hidden><span data-icon="reset"></span>Deshacer último cambio</button>
   </div>
  </section>
