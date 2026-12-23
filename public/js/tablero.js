@@ -505,13 +505,13 @@ function createSection(d){
  const title=elem("h2","",d==="todos"?"Salidas por hora":d==="otros"?"Otros registros":"Hacia "+DEST[d]);
  title.prepend(svgNode(d==="todos"?"clock":"pin",19));
  const count=elem("span","grupo-count"),subtotal=elem("span"),prevCount=elem("span");
- const rows=elem("div","stack rows");rows.tabIndex=0;
+ const rows=elem("div","stack rows");
  rows.setAttribute("role","region");rows.setAttribute("aria-label",title.textContent);
  const empty=elem("p","empty");
  const sec={s,head,rows,subtotal,prevCount,empty,firstPending:null};
  const info=elem("div","lane-info");
  const earlier=button("","earlier",()=>{
-  rows.scrollTop=0;
+  s.scrollIntoView({block:"start"});
   rows.querySelector(".ride:not([hidden]) .time")?.focus({preventScroll:true});
  });
  earlier.append(svgNode("up",14),prevCount);
@@ -522,11 +522,9 @@ function createSection(d){
   const target=sec.firstPending;
   if(!target||target.hidden||!rows.contains(target))return;
   const behavior=matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth";
-  if(rows.scrollHeight>rows.clientHeight){
-   rows.scrollTo({top:Math.max(0,target.offsetTop),behavior});
-   if(head.getBoundingClientRect().top<0||rows.getBoundingClientRect().top+Math.min(target.offsetHeight,rows.clientHeight)>innerHeight)
-    head.scrollIntoView({block:"start",behavior});
-  }else target.scrollIntoView({block:"nearest",behavior});
+  // La página se desplaza completa. Dejar la ficha bajo el título fijo del destino.
+  const top=scrollY+target.getBoundingClientRect().top-head.offsetHeight-5;
+  window.scrollTo({top,behavior});
   target.querySelector(".time").focus({preventScroll:true});
  });
  jump.append(svgNode("jump",16));
@@ -602,40 +600,6 @@ function updateRow(n,r,first,isNext){
  n.save.hidden=!queued;setText(n.save,queued?"Sin guardar":"");
 }
 
-// La posición inicial se aplica una sola vez por vista. Un refresco de datos
-// nunca debe mover a quien está leyendo o corrigiendo un horario anterior.
-let vistaInicial="",frameTablero=0;
-function ajustarTablero(){
- if(printing||mobile.matches||!loaded)return;
- const board=$("tablero");
- const top=board.querySelector(".lane:not([hidden]) .stack")?.getBoundingClientRect().top;
- if(top!=null)board.style.setProperty("--top",Math.round(top+scrollY)+"px");
-}
-function enfocarPendiente(sec){
- const target=sec.firstPending,rows=sec.rows;
- if(!target){rows.scrollTop=rows.scrollHeight;return}
- let prev=target.previousElementSibling;
- while(prev?.hidden)prev=prev.previousElementSibling;
- const anchor=prev&&prev.offsetHeight+target.offsetHeight<=rows.clientHeight?prev:target;
- rows.scrollTop=anchor.offsetTop;
-}
-function ubicarHorarios(){
- if(printing||mobile.matches){vistaInicial="";return}
- if(!$("tablero").querySelector(".ride:not([hidden])"))return;
- const vista=JSON.stringify([fecha,selected,filter,search,compactLayout.matches]);
- if(vistaInicial===vista)return;
- vistaInicial=vista;
- cancelAnimationFrame(frameTablero);
- frameTablero=requestAnimationFrame(()=>{
-  if(vistaInicial!==vista||printing||mobile.matches)return;
-  ajustarTablero();
-  for(const sec of sections.values()){
-   if(sec.s.hidden||sec.rows.contains(document.activeElement))continue;
-   if(filter||search)sec.rows.scrollTop=0;
-   else enfocarPendiente(sec);
-  }
- });
-}
 function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEstado").hidden=true;$("otrasFilas").hidden=true;for(const id of ["mTotal","mSalida","mPend","mAtraso","mCancel","mPct"])setText($(id),"—");setText($("fecha"),"Consultando fecha oficial de Chile…");setText($("reloj"),"");if(!sections.size)$("tablero").replaceChildren(elem("div","empty","Consultando el día operativo…"));return}setText($("fecha"),fechaFMT.format(official()));setText($("reloj"),horaChile());const actuales=currentRows();if(viajeAbierto&&$("dlgRecorrido").open)actualizarViaje(actuales.get(viajeAbierto));const all=ordenarServicios(actuales.values());const onlineGps=gpsHabilitado&&gpsVigente(),gi=gpsIndex(onlineGps?gpsSnapshot.rows:[]),li=gpsIndex(all);const missing=onlineGps?gpsSnapshot.rows.filter(x=>(!selected||x.destino===selected)&&!li.has(gpsKey(x))).length:0;const label=$("gpsEstado");label.hidden=!gpsHabilitado&&!programacionOficial;const respaldo=all.some(r=>!r.manual);
  const espera=gpsPendiente&&official().getTime()<=gpsPendiente;
  const ultima=gpsSnapshot?.actualizado?horaChile(new Date(gpsSnapshot.actualizado)):"";
@@ -721,7 +685,6 @@ function render(){conexion();if(!loaded){$("cambiarOrigen").hidden=true;$("gpsEs
   sec.empty.hidden=visible>0;
   setText(sec.empty,filter||search?"No hay servicios para este filtro.":mobile.matches&&anteriores?"Sin salidas anteriores.":mobile.matches?"Sin salidas pendientes.":"Sin registros de hoy.");
  }
- ubicarHorarios();
 }
 function normalizarBusqueda(value){
  return value.normalize("NFD").replace(/[\u0300-\u036f:\s]/g,"").toLowerCase();
@@ -802,9 +765,6 @@ $("size").addEventListener("click",()=>{
  setText($("size").querySelector(".size-caption"),large?"Reducir letra":"Agrandar letra");
 });
 compactLayout.addEventListener("change",render);
-window.addEventListener("resize",ajustarTablero);
-const observador=new ResizeObserver(ajustarTablero);
-for(const el of document.querySelectorAll("header,.mast,.summary,#otrasFilas,.tools,.caption"))observador.observe(el);
 $("fold").addEventListener("click",()=>{
  $("fold").setAttribute("aria-expanded",String($("fold").getAttribute("aria-expanded")!=="true"));
 });
