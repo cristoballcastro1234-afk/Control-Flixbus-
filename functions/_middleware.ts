@@ -6,7 +6,7 @@ import {json} from "./lib/dia";
 
 type Datos={sesion:Sesion|null;office?:Oficina;officeDb?:Operacion};
 const publicas=new Set(["/login","/login.html","/favicon.ico"]);
-const operativas=new Set(["/api/turnos","/api/horarios","/api/gps","/api/realtime"]);
+const operativas=new Set(["/api/turnos","/api/horarios","/api/gps","/api/realtime","/api/chat"]);
 
 export const onRequest: PagesFunction<Entorno, string, Datos> = async (context) => {
  const {request,env,data}=context;
@@ -39,6 +39,7 @@ export const onRequest: PagesFunction<Entorno, string, Datos> = async (context) 
  const o=url.searchParams.get("oficina")??oficina;
  if(url.searchParams.getAll("oficina").length>1||!oficinaValida(oficina)||!oficinaValida(o)||
     !puedeAcceder(rol,oficina,o))return json({error:"Sin acceso a esta oficina"},403);
+ if(ruta==="/api/chat"){data.office=o;return context.next()}
  const db=baseOficina(env,o);
  if(!db||(o!=="sanfernando"&&!await prepararSucursal(db,o)))
   return json({error:"Vinculación de oficina sin verificar"},503);

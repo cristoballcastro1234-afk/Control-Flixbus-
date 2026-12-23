@@ -22,7 +22,7 @@ button:active{transform:translateY(1px)}
 .wrap{width:var(--wrap);margin:0 auto}
 header{background:var(--pino);color:#f9f9ee}
 
-.band,.identity,nav,.mast,.source,.date,.date>span,.date time,.metric,.tools,#destinos,.search,.choose,.lane-title,.lane-title h2,footer,.caption,#conexion,.glyph,[data-icon]{display:flex;align-items:center}
+.band,.identity,nav,.mast,.source,.date,.date>span,.date time,.metric,.tools,.vista-general,.search,.choose,.lane-title,.lane-title h2,footer,.caption,#conexion,.glyph,[data-icon]{display:flex;align-items:center}
 .band{height:63px;justify-content:space-between;gap:20px}
 .identity{gap:12px;white-space:nowrap}
 .coach{width:92px;height:auto}
@@ -60,10 +60,21 @@ h1 span{font-weight:760}
 .alert,.metric.alert b,.alert svg{color:var(--ambar)}
 .metric:hover{background:#cddccc}
 .tools{margin:17px 0 14px;gap:10px;justify-content:flex-end}
-#destinos{gap:5px;margin-right:auto;min-width:0}
-#destinos button{font-size:15px;padding:0 clamp(11px,1.3vw,23px);min-height:43px;font-weight:625;color:#3d5749}
-#destinos button:hover{background:#d6e1d2}
-#destinos button[aria-pressed=true]{background:var(--pino);color:#fffef4}
+.vista-general{gap:12px;margin-right:auto}
+.vista-general button{padding:0 15px;min-height:44px;font-size:15px;gap:8px}
+#verTodos{color:#2b5140;font-weight:650;background:#d5e2d2}
+#abrirChat{background:var(--pino);color:#fffef4}
+#abrirChat:hover{background:#275943}
+#chatNuevo{font-size:12px;padding:3px 6px;border-radius:5px;background:#def3b5;color:#183d31}
+@media(max-width:1100px){.chat-largo{display:none}}
+@media(max-width:990px){
+ .vista-general{grid-column:1/-1;width:100%;justify-content:space-between}
+ .vista-general button{padding:0 10px;font-size:14px}
+}
+@media(max-width:360px){
+ .vista-general{gap:5px}
+ .vista-general button{font-size:13px;gap:4px;padding:0 7px}
+}
 .search,.choose,.extra{height:43px;border-radius:var(--curva);font-size:14px;color:var(--ink);border:1px solid #adbeae;background:#f7f8ef}
 .search{gap:8px;width:clamp(218px,18vw,282px);padding:0 11px;min-width:0}
 .search:focus-within{outline:2px solid var(--verde)}
@@ -75,7 +86,7 @@ h1 span{font-weight:760}
 .extra{background:#dbe8d4;border-color:#96af92;font-weight:650}
 
 #tablero{--head:68px;--pad:clamp(12px,1.2vw,20px)}
-.columns{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:clamp(12px,1.18vw,20px);align-items:start}
+.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,1.18vw,20px);align-items:start}
 .lane{min-width:0;border:1px solid #acbcad;overflow:clip;background:var(--papel);border-radius:12px;box-shadow:0 2px 4px #18372308;scroll-margin-top:5px}
 .lane-title{min-height:var(--head);justify-content:space-between;gap:6px;background:#2b5242;color:#fffff6;padding:10px var(--pad)}
 .lane-title h2{font-size:clamp(18px,1.45vw,22px);line-height:1.2;letter-spacing:-.032em;gap:7px}
@@ -89,6 +100,10 @@ h1 span{font-weight:760}
 .stack{position:relative}
 @media screen{
  .lane-title{position:sticky;top:0;z-index:2}
+ .columns{position:sticky;top:0}
+ .columns .stack{overflow-y:auto;max-height:max(350px,calc(100dvh - 94px));scrollbar-width:auto;scrollbar-color:#859c8c #dde5d8}
+ .columns .stack:focus-visible{outline:3px solid #408464;outline-offset:-3px}
+ .columns .lane[data-destino=otros] .stack{max-height:50dvh}
  .dia-completo .ride :is(input,button,select){scroll-margin-top:calc(var(--head) + 16px)}
 }
 .ride{position:relative;padding:14px var(--pad) 16px;font-size:var(--letra);background:var(--papel);container-type:inline-size;scroll-margin:5px}
@@ -248,7 +263,6 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
  nav{gap:17px}
  .metric{gap:7px}
  .metric b{font-size:20px}
- #destinos button{font-size:14px;padding:0 12px}
  .tools{gap:8px}
  .lane-title h2{font-size:18px;gap:4px}
  .lane-title h2 svg{width:17px}
@@ -265,8 +279,6 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
  .metric{font-size:13px;gap:6px}
  .metric svg{width:16px}
  .tools{margin:13px 0}
- #destinos{gap:1px}
- #destinos button{padding:0 9px}
  #tablero{--pad:11px}
  .columns{gap:9px}
  .lane-title h2 svg,.jump svg{display:none}
@@ -283,8 +295,6 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
 
  nav{gap:16px}
  .tools{display:grid;grid-template-columns:1fr auto auto}
- #destinos{grid-column:1/-1;width:100%;margin:0}
- #destinos button{flex:1;min-height:36px}
  .search{width:100%}
  .jump{padding-inline:6px}
  .lane-title{gap:7px}
@@ -346,8 +356,6 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
  #totals{grid-template-columns:repeat(3,1fr);border-top:1px solid var(--linea)}
  .metric:nth-child(4):before{display:none}
  .tools{grid-template-columns:minmax(0,1fr) auto;gap:9px;margin:10px 0}
- #destinos{gap:1px;justify-content:space-between}
- #destinos button{flex:auto;padding:4px 6px;font-size:13px}
  .search,.choose,.extra{height:41px;min-height:41px}
  .search{padding:0 8px;gap:6px}
  .search input{font-size:16px}
@@ -366,7 +374,6 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
  .when b{font:700 23px/1 var(--display);letter-spacing:-.02em;margin-left:2px;color:var(--pino)}
  #fold{gap:3px;min-height:41px}
  .tools{margin:7px 0;gap:6px}
- #destinos button{min-height:38px}
  .band{height:48px}
  .chronological .ride{padding-block:12px 13px}
  .chronological .sent{padding-block:9px}
@@ -408,7 +415,6 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
  .coach{width:55px}
  #etiquetaOficina{font-size:12px;padding-inline:6px}
 
- #destinos button{font-size:12px;min-width:0;padding:4px}
  .chronological .marks .mark{font-size:14px}
  .chronological .phoneDest{font-size:16px}
  .chronological .field label{font-size:12px}
@@ -448,15 +454,12 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
  nav button:not(#cuenta,#size){display:none}
 
  .tools{display:grid}
- #destinos{grid-column:1/-1;width:100%}
  .search{width:100%}
  .phone .lane{max-width:none}
  .mast{margin:0}
  .source h1{font-size:20px}
  .source h1 span{display:inline;font-size:21px}
  .tools{grid-template-columns:1fr 200px auto}
- #destinos{grid-column:auto}
- #destinos button{padding-inline:4px}
  .phone .ride{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;gap:7px 18px}
  .phone .rideTitle{grid-column:1;grid-row:1}
  .phone .previous{grid-column:1;grid-row:2}
@@ -689,6 +692,7 @@ dialog .option+.option{border-radius:0}
  #size{min-width:30px}
 }
 @media print{
+ #areaTablero{height:auto!important}
  :root{--wrap:100%;--papel:white;--fondo:white}
  .no-print,header,.summary,.tools,.jump,footer,#mobileHistory,#snack,.options,.marks,.previous,.time .ver-viaje,.field input,.reason button,.caption,.lower,dialog,.saving-mark,.earlier{display:none!important}
  .print-value{display:block;font-weight:600}
@@ -701,4 +705,66 @@ dialog .option+.option{border-radius:0}
  .ride .time b{font-size:23px}
  .ride .fields{margin-top:4px}
  .sent .status{color:black;background:none}
+}
+
+/* Chat de las cinco oficinas */
+@media screen{
+ #dlgChat[open]{display:flex;flex-direction:column}
+}
+dialog#dlgChat{width:min(96vw,600px);height:min(90dvh,770px);max-height:100dvh;overflow:hidden;padding:0;background:#eef2e9}
+#dlgChat .chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:15px 18px;color:white;background:var(--pino)}
+#dlgChat h2{font-size:21px;letter-spacing:-.03em}
+#dlgChat .chat-head p{color:#e0ebd9;font-size:14px}
+#dlgChat .close{background:#ffffff24;color:white;min-width:44px;min-height:44px}
+#chatHistorial{flex:1;min-height:0;padding:14px 16px;overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none}
+#chatHistorial:focus-visible{outline:2px solid #538563;outline-offset:-2px}
+#chatAnteriores{display:flex;margin:0 auto 12px}
+#chatVacio,.chat-cargando{max-width:320px;text-align:center;margin:10vh auto 0}
+#chatVacio p{margin-top:7px;font-size:15px}
+#chatLista{display:flex;flex-direction:column;gap:12px}
+.chat-msg{align-self:flex-start;max-width:92%;border:1px solid #c5d1c4;border-radius:12px 12px 12px 3px;background:#fffef8;padding:10px 13px}
+.chat-msg.propio{align-self:flex-end;background:#d9e9d2;border-radius:12px 12px 3px 12px;border-color:#b2c9ad}
+.chat-autor{min-width:0;display:flex;gap:2px 12px;justify-content:space-between;align-items:center;color:#2a5741;flex-wrap:wrap;font-size:13px;overflow-wrap:anywhere}
+.chat-autor time{font-size:12px;color:#42584a;white-space:nowrap}
+.chat-msg p{font-size:max(16px,var(--letra));white-space:pre-wrap;color:var(--ink);margin-top:5px;line-height:1.42}
+.chat-msg .chat-ver{background:#eaf1e5;font-size:15px;padding:7px 13px;border:1px solid #93ae95;color:#1f503c;margin-top:7px;min-height:44px}
+#chatUltimo{background:#d4e5ce;color:var(--verde);border-radius:0}
+#chatAviso,#chatAdjunto,.chat-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#chatAdjunto{margin-bottom:5px}
+#chatAviso{background:#fff1d9;color:#643f16;font-size:14px;padding:4px 12px}
+#chatAdjunto span,#chatAviso span{min-width:0;font-size:14px;overflow-wrap:anywhere}
+#chatQuitar,#chatActualizar{padding-inline:8px;text-decoration:underline}
+#chatForm{border-top:1px solid var(--linea);background:#fafbf4;padding:12px 16px}
+#chatTexto{resize:none;display:block;line-height:1.37}
+.chat-controls{margin-top:8px}
+#chatEnviar,#chatAdjuntar{min-height:44px;gap:7px;padding:9px 15px;font-size:16px}
+#chatAdjuntar{background:#e1ebdb;color:#204d37}
+#chatEnviar{min-width:106px}
+#chatForm button:disabled{opacity:.58}
+#chatForm .chat-pista{font-size:13px;margin-top:6px}
+#chatEstado:not(:empty){margin-top:6px;font-size:15px;font-weight:600;color:#834215}
+dialog#dlgMedio{width:min(96vw,890px);max-height:96dvh}
+#chatMedia img,#chatMedia video{display:block;max-height:67dvh;max-width:100%;margin:auto;border-radius:8px}
+#chatDescarga{display:inline-block;margin-top:12px;padding-block:6px}
+@media(max-width:620px),(max-height:540px){
+ dialog#dlgChat{width:100%;max-width:none;height:var(--chat-alto,100dvh);top:var(--chat-top,0px);bottom:auto;border:none;border-radius:0;margin:0}
+ #dlgChat .chat-head{padding:calc(env(safe-area-inset-top) + 9px) 13px 9px}
+ #chatHistorial{padding:12px}
+ #chatForm{padding:9px 12px calc(8px + env(safe-area-inset-bottom))}
+ #chatAdjuntar,#chatEnviar{padding-inline:10px;font-size:15px}
+ #chatForm .chat-pista{font-size:12px}
+ .chat-msg{padding:9px 11px;max-width:96%}
+}
+@media(max-height:510px){
+ #chatTexto{height:44px;min-height:40px}
+ #chatForm .chat-pista,#dlgChat .chat-head p{display:none}
+ #chatForm{padding-block:5px;max-height:55dvh;overflow-y:auto}
+ #dlgChat .chat-head{padding-block:3px}
+}
+@media(max-width:620px){
+ #dlgChat .chat-head p{font-size:13px}
+ #dlgChat.teclado .chat-pista{display:none}
+ #dlgChat.teclado #chatTexto{height:44px;min-height:44px}
+ #dlgChat.teclado #chatForm{max-height:58%;overflow-y:auto;padding-block:5px}
+ #dlgChat.teclado .chat-head{padding-block:4px}
 }

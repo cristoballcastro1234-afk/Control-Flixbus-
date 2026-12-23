@@ -37,11 +37,11 @@ const runtime={modules:true,compatibilityDate:"2026-04-07",outboundService:()=>n
 before(async()=>{
  const realtime={className:"OfficeHub",scriptName:"realtime",useSQLite:true};
  mf=new Miniflare(convertV4MiniflareOptions({workers:[
-  {...runtime,name:"pages",scriptPath:".wrangler/piloto/index.js",d1Databases:["DB",...Object.values(nombres)],
+  {...runtime,name:"pages",kvNamespaces:["GPS_CACHE"],scriptPath:".wrangler/piloto/index.js",d1Databases:["DB",...Object.values(nombres)],
    serviceBindings:{ASSETS:req=>{
     const path=new URL(req.url).pathname;
     if(path==="/favicon.ico")return new Response(readFileSync("public/favicon.ico"),{headers:{"content-type":"image/x-icon"}});
-    const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/css/tablero.css":path,"/css/inter.woff":path,"/css/horas.woff":path}[path];
+    const file={"/":"/index.html","/login":"/login.html","/js/tablero.js":path,"/js/chat.js":path,"/css/tablero.css":path,"/css/inter.woff":path,"/css/horas.woff":path}[path];
     if(!file)return new Response("",{status:404});
     const type=file.endsWith(".woff")?"font/woff":file.endsWith(".html")?"text/html":file.endsWith(".js")?"text/javascript":"text/css";
     return new Response(readFileSync("public"+file),{headers:{"content-type":type+"; charset=utf-8"}});
@@ -80,6 +80,50 @@ before(async()=>{
  operador=await login("operador");
 });
 after(async()=>{await mf?.dispose()});
+
+test("Chat entre oficinas · autenticar, reintentar, adjuntar y caducar sin tocar registros",async()=>{
+ const ruta=origen+"/api/chat";
+ const request=async(sufijo,cookie,user,body)=>{
+  const headers={Origin:origen,Cookie:cookie,"X-Chat-Usuario":user};
+  if(!body)return mf.dispatchFetch(ruta+sufijo,{headers});
+  const form=new Response(body);
+  headers["Content-Type"]=form.headers.get("Content-Type");
+  return mf.dispatchFetch(ruta+sufijo,{headers,method:"POST",body:await form.arrayBuffer()});
+ };
+ const revision=()=>dbs.central.prepare("SELECT revision FROM sync_estado WHERE id=1").first("revision");
+ const antes=await revision();
+ const contenido=new FormData();
+ contenido.set("texto","Aviso local de prueba");
+ contenido.set("clave",crypto.randomUUID());
+ const imagen=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+iXFkAAAAASUVORK5CYII=","base64");
+ contenido.set("archivo",new File([imagen],"foto.png",{type:"image/png"}));
+ assert.equal((await request("","","operador")).status,401);
+ assert.equal((await request("?oficina=rancagua",operador,"operador",contenido)).status,403);
+ assert.equal((await request("",operador,"admin",contenido)).status,403);
+ const r=await request("?oficina=curico",operador,"operador",contenido);
+ const res=await r.json();
+ assert.equal(r.status,201,JSON.stringify(res));
+ const repetido=await request("",operador,"operador",contenido);
+ assert.equal((await repetido.json()).id,res.id);
+ const datos=await (await request("?oficina=santiago",admin,"admin")).json();
+ assert.equal(datos.mensajes.length,1);
+ assert.equal(datos.mensajes[0].oficina,"Curicó");
+ assert.equal(datos.mensajes[0].usuario,"operador");
+ assert.equal(datos.mensajes[0].texto,"Aviso local de prueba");
+ assert.equal(datos.mensajes[0].archivo,undefined);
+ const rutaMedia="?archivo="+res.id;
+ assert.equal((await request(rutaMedia,"","admin")).status,401);
+ const foto=await request(rutaMedia,admin,"admin");
+ assert.equal(foto.headers.get("Content-Type"),"image/png");
+ assert.deepEqual(Buffer.from(await foto.arrayBuffer()),imagen);
+ contenido.set("clave",crypto.randomUUID());
+ contenido.set("archivo",new File(["<svg></svg>"],"foto.png",{type:"image/png"}));
+ assert.equal((await request("",operador,"operador",contenido)).status,415);
+ await dbs.central.prepare("UPDATE chat_mensajes SET momento=0 WHERE id=?").bind(res.id).run();
+ assert.equal((await request(rutaMedia,admin,"admin")).status,404);
+ assert.equal((await (await request("",admin,"admin")).json()).mensajes.length,0);
+ assert.equal(await revision(),antes);
+});
 
 test("La página principal no autoriza dominios ajenos ni vistas previas",async()=>{
  for(const host of ["control-flixbus-piloto.pages.dev","main.control-flixbus.pages.dev","otro.test"]){

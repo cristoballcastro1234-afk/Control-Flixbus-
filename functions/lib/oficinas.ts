@@ -13,9 +13,10 @@ export function puedeAcceder(rol:string,asignada:string,solicitada:string){retur
 export function destinoValido(o:Oficina,d:string){return Object.prototype.hasOwnProperty.call(OFICINAS[o].destinos,d)}
 export async function notificar(env:Entorno,o:Oficina){if(!env.REALTIME)return;try{await env.REALTIME.get(env.REALTIME.idFromName(o)).fetch("https://interno/notificar",{method:"POST"})}catch{/* reconciliación periódica */}}
 
+export const SALA_CHAT="chat-oficinas-v1";
 export async function cerrarConexiones(env:Entorno,tag:string){
  const hub=env.REALTIME;
  if(!hub)return;
- await Promise.allSettled(Object.keys(OFICINAS).map(o=>
+ await Promise.allSettled([...Object.keys(OFICINAS),SALA_CHAT].map(o=>
   hub.get(hub.idFromName(o)).fetch("https://interno/cerrar",{method:"POST",headers:{"X-Tag":tag}})));
 }
