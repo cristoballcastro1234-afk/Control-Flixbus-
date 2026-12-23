@@ -223,8 +223,8 @@ function partesGPS(r,g){
   const min=Math.floor(d.segundos/60),dif=min===0?"":min>0?" (+"+min+" min)":" ("+min+" min)";
   const texto=etiqueta+(d.tipo==="ACTUAL"?" informada ":" estimada ")+d.hora;
   if(etiqueta==="Salida"&&d.tipo==="ESTIMATED"){
-   estimada=texto;
-   parts.push(dif);
+   estimada=texto+(min>0?dif:"");
+   parts.push(min>0?"":dif);
   }else parts.push(texto+dif);
  }
  if(!parts.length)parts.push(g.gps?"Programado, sin estimación":"Programado, sin datos GPS");
