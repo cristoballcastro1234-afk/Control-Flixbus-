@@ -13,7 +13,8 @@ Pages crea automáticamente las tablas independientes `chat_mensajes` y `chat_cu
 Límites propios del chat para reservar capacidad del plan gratuito compartido
 
 - 1.200 caracteres, un archivo de hasta 15 MB por mensaje y 10 envíos por minuto por cuenta.
-- Hasta 800 mensajes y 160 reservas de adjuntos o 250 MB en total por cada 24 horas entre las cinco oficinas. Los intentos de carga reservados cuentan aunque fallen. Se puede seguir enviando texto al agotar el cupo de archivos.
+- Hasta **1.000 mensajes en las últimas 24 horas** entre las cinco oficinas. Cada mensaje con foto o video cuenta como un envío. El cupo se recupera a medida que caducan los mensajes. Un reintento con la misma clave de un mensaje vigente devuelve su ID original.
+- Hasta 160 reservas de adjuntos o 250 MB en total en las últimas 24 horas. El servidor comprueba los límites de mensajes antes de reservar y vuelve a comprobarlos al publicar. Una reserva ya hecha cuenta aunque falle la carga o se ocupe el último cupo mientras se sube el archivo. Se puede seguir enviando texto al agotar el cupo de archivos.
 - Cada pestaña tiene un límite diario UTC de 150 intentos de conexión del chat y 400 consultas automáticas de mensajes. Si se agotan las lecturas automáticas, «Actualizar» permite consultar manualmente. Se guardan solo los contadores en sessionStorage. Al cerrar la pestaña o perder el almacenamiento se pueden reiniciar los contadores. Estos límites excluyen acciones manuales y la consulta posterior a un envío.
 - Las cuotas de Cloudflare se comparten con otras aplicaciones. Los límites internos no garantizan el consumo total de la cuenta.
 
@@ -44,15 +45,18 @@ Escenario de referencia con conexión estable. Doce personas registran y otras d
 |---|---:|
 | Tablero y GPS | 31.512 |
 | 900 guardados, unos 75 por operador | 10.800 |
-| Chat, con 100 mensajes y 50 descargas | 3.774 |
-| **Total estimado** | **46.086** |
+| Chat, con 1.000 mensajes de texto y cuatro chats abiertos en promedio | 9.124 |
+| **Total estimado** | **51.436** |
 
 - Tablero y GPS suman 17.280 consultas cada dos minutos, 3.456 conexiones cada diez minutos, 3.456 lecturas al conectar, hasta 5.880 actualizaciones por GPS y 1.440 ejecuciones del cron. Es un cálculo conservador que cuenta avisos y consultas por separado aunque coincidan.
 - Por guardado se supone una escritura HTTP, una lectura posterior y diez lecturas de tableros notificados en la oficina y en otras estaciones. El número real depende de las paradas y de las pestañas activas en cada oficina.
-- En el chat se estiman 2.472 conexiones (103 por pestaña), 240 aperturas, hasta 412 lecturas al conectar con cuatro chats abiertos en promedio, 400 lecturas por avisos, 100 envíos, 100 lecturas posteriores al envío y 50 descargas. Con los 24 chats abiertos continuamente y el mismo tráfico se estiman hasta 7.834 solicitudes de chat. El límite local de automatización suma 13.200 solicitudes para 24 pestañas sin reinicios de contadores, más las acciones manuales.
+- Para el chat se estiman 2.472 conexiones (103 por pestaña), 240 aperturas manuales, 412 lecturas al conectar, 4.000 lecturas por avisos, 1.000 envíos y 1.000 lecturas posteriores al envío. La estimación cuenta las consultas por separado. En la práctica, el navegador agrupa en una sola lectura los avisos y la confirmación del emisor que lleguen dentro de 300 ms.
+- Con los 24 chats abiertos, 400 lecturas automáticas por pestaña suman hasta 9.600 consultas de ese tipo, incluidas las renovaciones. Con las mismas conexiones, aperturas y envíos se estiman 14.312 solicitudes de chat y **56.624** en total. Si se agotan las actualizaciones automáticas, el chat muestra la opción de actualizar manualmente. Los contadores presuponen pestañas estables sin reiniciar el almacenamiento de sesión. Cada descarga de adjunto añade una solicitud y normalmente una lectura de KV.
 - No se incluyen otras aplicaciones, navegación, autenticación, reconexiones imprevistas ni otras consultas manuales. El [límite compartido de Workers Free y Pages Functions](https://developers.cloudflare.com/pages/functions/pricing/) es de 100.000 solicitudes diarias. Los mensajes sobre conexiones abiertas se contabilizan [por separado en Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/). [D1 Free](https://developers.cloudflare.com/d1/platform/pricing/) admite 5 millones de filas leídas y 100.000 escritas al día. [KV Free](https://developers.cloudflare.com/kv/platform/limits/) admite 1 GB y 1.000 escrituras diarias a claves diferentes. Revisar los consumos reales de la cuenta por separado.
 
-Cada comprobación de avisos consulta la revisión y la identidad de las otras cuatro oficinas. Cuando hay cambios se reutilizan en memoria las salidas de cada oficina mientras coincidan fecha y revisión. Si solo cambió otra oficina, la aplicación recibe las novedades sin volver a leer el listado de turnos local. Los reintentos de WebSocket se espacian hasta cinco minutos durante una caída y la consulta HTTP continúa cada minuto mientras la pestaña esté visible.
+Para evitar recorrer toda la tabla del chat en cada envío, el servidor comprueba primero los extremos del índice de mensajes. Cuando la diferencia de IDs permite que haya 1.000 mensajes, verifica el número real de registros vigentes para admitir huecos. La comprobación se hace dentro del INSERT para que dos oficinas que envían a la vez no puedan superar el límite. Ver [índices y filas leídas en D1](https://developers.cloudflare.com/d1/best-practices/use-indexes/).
+
+Cada comprobación de avisos del tablero consulta la revisión y la identidad de las otras cuatro oficinas. Cuando hay cambios se reutilizan en memoria las salidas de cada oficina mientras coincidan fecha y revisión. Si solo cambió otra oficina, la aplicación recibe las novedades sin volver a leer el listado de turnos local. Los reintentos de WebSocket se espacian hasta cinco minutos durante una caída y la consulta HTTP continúa cada minuto mientras la pestaña esté visible.
 
 ## Recorridos y avisos
 

@@ -7,7 +7,7 @@
  const tipos={"image/jpeg":"jpg","image/png":"png","image/gif":"gif","image/webp":"webp","video/mp4":"mp4","video/quicktime":"mov","video/webm":"webm"};
  const tamanio=n=>n<1000000?Math.ceil(n/1000)+" kB":(n/1000000).toFixed(1).replace(".",",")+" MB";
  let adjunto=null,clave="",ocupado=false,leyendo=false,pendiente=false,ultimo=0,primero=0;
- let sesionVista=0,intervalo,reenviar,mediaURL="",cargaMedia,forzarFinal=false;
+ let sesionVista=0,intervalo,mediaURL="",cargaMedia,forzarFinal=false;
  let socket=null,reconectar,intentos=0,latido,renovar,pong=0;
  // Por pestaña y día UTC. Solo se guardan contadores, nunca mensajes ni identidad.
  // Este presupuesto es propio del chat. El tablero y el GPS no pasan por aquí.
@@ -100,9 +100,25 @@
  function avisoChat(msg){
   $("chatAviso").hidden=!msg;setText($("chatAviso").firstElementChild,msg);
  }
- async function leer(anteriores=false,manual=false){
+ // Una confirmación y los avisos del mismo envío suelen llegar juntos.
+ // El primer aviso fija el plazo, aunque sigan llegando mensajes.
+ let refresco=null,confirmacion=false,pendienteManual=false;
+ function solicitarLectura(porEnvio=false){
   if(!dlg.open||document.hidden)return;
-  if(leyendo){pendiente=true;return}
+  confirmacion||=porEnvio;
+  if(refresco!==null)return;
+  refresco=setTimeout(()=>leer(),300);
+ }
+ function cancelarLectura(){
+  clearTimeout(refresco);refresco=null;confirmacion=false;
+ }
+ async function leer(anteriores=false,manual=false){
+  if(!anteriores){
+   manual||=confirmacion;
+   cancelarLectura();
+  }
+  if(!dlg.open||document.hidden)return;
+  if(leyendo){pendiente=true;pendienteManual||=manual;return}
   if(!manual&&!gastar("lecturas")){
    avisoChat(ahorro);
    return;
@@ -136,7 +152,11 @@
   finally{
    if(vista===sesionVista){
     leyendo=false;$("chatAnteriores").disabled=false;
-    if(pendiente){pendiente=false;void leer()}
+    if(pendiente){
+     const solicitada=pendienteManual;
+     pendiente=false;pendienteManual=false;
+     void leer(false,solicitada);
+    }
    }
   }
  }
@@ -173,7 +193,7 @@
   },120000);
  }
  dlg.addEventListener("close",()=>{
-  sesionVista++;clearInterval(intervalo);
+  sesionVista++;clearInterval(intervalo);cancelarLectura();pendienteManual=false;
   primero=ultimo=0;leyendo=pendiente=false;
   lista.replaceChildren();
  });
@@ -232,10 +252,8 @@
    const enviado=await pedir("",body);
    texto.value="";elegir(null);forzarFinal=true;
    if(dlg.open){
-    if(ultimo<enviado.id){
-     clearTimeout(reenviar);
-     void leer(false,true);
-    }else bajar();
+    if(ultimo<enviado.id)solicitarLectura(true);
+    else bajar();
    }
   }catch(error){estado.textContent=error.message+" Tu borrador sigue aquí."}
   finally{bloquear(false)}
@@ -243,7 +261,7 @@
  window.addEventListener("beforeunload",e=>{if(ocupado&&!logout){e.preventDefault();e.returnValue=""}});
  // El canal únicamente avisa de que hay novedades. Con el chat cerrado no se descargan mensajes.
  function detener(){
-  clearTimeout(reconectar);clearTimeout(renovar);clearInterval(latido);clearTimeout(reenviar);
+  clearTimeout(reconectar);clearTimeout(renovar);clearInterval(latido);
   const viejo=socket;socket=null;viejo?.close();
  }
  function reintentar(){
@@ -266,7 +284,7 @@
   canal.onopen=()=>{
    if(socket!==canal)return;
    pong=Date.now();
-   if(dlg.open&&!leyendo)void leer();
+   solicitarLectura();
    latido=setInterval(()=>{
     if(Date.now()-pong>130000)canal.close();
     else if(canal.readyState===1)canal.send("ping");
@@ -278,18 +296,17 @@
    if(e.data==="pong"){pong=Date.now();intentos=0;return}
    if(e.data!=="cambio")return;
    if(!dlg.open){$("chatNuevo").hidden=false;return}
-   clearTimeout(reenviar);
-   reenviar=setTimeout(()=>leer(),300);
+   solicitarLectura();
   };
   canal.onclose=e=>{if(socket===canal){detener();if(e.code!==4001)reintentar()}};
   canal.onerror=()=>canal.close();
  }
  document.addEventListener("oficinalista",conectar);
  document.addEventListener("visibilitychange",()=>{
-  if(document.hidden)detener();else{conectar();if(dlg.open)void leer()}
+  if(document.hidden)detener();else{conectar();solicitarLectura()}
  });
  window.addEventListener("offline",detener);
- window.addEventListener("online",()=>{conectar();if(dlg.open)void leer()});
+ window.addEventListener("online",()=>{conectar();solicitarLectura()});
  window.addEventListener("pagehide",detener);
  window.addEventListener("pageshow",conectar);
  conectar();

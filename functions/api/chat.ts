@@ -9,6 +9,13 @@ type Mensaje={
  tipo:string; bytes:number;
 };
 const DIA=86400000, MAX_ARCHIVO=15000000, CUPO=250000000, PAGINA=40;
+const MAX_MENSAJES=1000;
+// Los extremos del índice bastan si aún no caben 1.000 IDs en ese rango.
+// Cuando hay huecos, contar solo los mensajes vigentes antes de denegar el envío.
+const hayCupo=`NOT EXISTS(SELECT 1 FROM chat_mensajes WHERE usuario=? AND momento>=? LIMIT 1 OFFSET 9)
+ AND CASE WHEN (SELECT max(id) FROM chat_mensajes)-(SELECT min(id) FROM chat_mensajes)>=${MAX_MENSAJES-1}
+  THEN NOT EXISTS(SELECT 1 FROM chat_mensajes WHERE momento>? LIMIT 1 OFFSET ${MAX_MENSAJES-1})
+  ELSE 1 END`;
 const PREFIJO="chat-oficinas:v1:";
 const campos="id,usuario,oficina,momento,texto,tipo,bytes";
 const medios=new Map([
@@ -90,6 +97,12 @@ async function abrirArchivo(db:D1Database,kv:KVNamespace|undefined,id:number){
   "Content-Disposition":'attachment; filename="aviso-'+id+'.'+medios.get(m.tipo)+'"'
  }});
 }
+async function limite(db:D1Database,usuario:string,ahora:number){
+ const rapido=await db.prepare("SELECT 1 FROM chat_mensajes WHERE usuario=? AND momento>=? LIMIT 1 OFFSET 9")
+  .bind(usuario,ahora-60000).first();
+ return json({error:rapido?"Puedes enviar hasta 10 mensajes por minuto. Espera un momento.":
+  "Las cinco oficinas alcanzaron los 1.000 mensajes en 24 horas. Se libera espacio cuando vence el mensaje más antiguo."},429);
+}
 async function enviar(db:D1Database,kv:KVNamespace|undefined,req:Request,usuario:string,oficina:Oficina){
  const tam=Number(req.headers.get("Content-Length"));
  if(!Number.isSafeInteger(tam)||tam<=0||tam>MAX_ARCHIVO+32000)return json({error:"El envío supera el límite de 15 MB."},413);
@@ -105,8 +118,13 @@ async function enviar(db:D1Database,kv:KVNamespace|undefined,req:Request,usuario
  const ahora=Date.now(),corte=ahora-DIA;
  await limpiar(db,corte);
  const previo=()=>db.prepare("SELECT id FROM chat_mensajes WHERE usuario=? AND clave=?").bind(usuario,clave).first<number>("id");
- const anterior=await previo();
- if(anterior)return json({id:anterior});
+ const limites=[usuario,ahora-60000,corte] as const;
+ // Para archivos, verificar el cupo junto con la clave del reintento antes de reservar espacio o escribir en KV.
+ const anterior=await db.prepare(`SELECT (SELECT id FROM chat_mensajes WHERE usuario=? AND clave=?) AS id,
+  ${f instanceof File?hayCupo:"1"} AS disponible`)
+  .bind(usuario,clave,...(f instanceof File?limites:[])).first<{id:number|null;disponible:number}>();
+ if(anterior?.id)return json({id:anterior.id});
+ if(!anterior?.disponible)return limite(db,usuario,ahora);
  let archivo="",tipo="",bytes=0;
  if(f instanceof File){
   if(!kv)return json({error:"Adjuntos no disponibles. Puedes enviar solo texto."},503);
@@ -116,8 +134,8 @@ async function enviar(db:D1Database,kv:KVNamespace|undefined,req:Request,usuario
   // Los intentos fallidos también cuentan para proteger el cupo de KV.
   bytes=f.size;
   const reserva=await db.prepare(`INSERT INTO chat_cupo(momento,bytes)
-   SELECT ?,? WHERE (SELECT count(*) FROM chat_cupo)<160 AND
-   (SELECT coalesce(sum(bytes),0) FROM chat_cupo)+?<=?`).bind(ahora,bytes,bytes,CUPO).run();
+   SELECT ?,? FROM (SELECT count(*) AS total,coalesce(sum(bytes),0) AS usados FROM chat_cupo)
+   WHERE total<160 AND usados+?<=?`).bind(ahora,bytes,bytes,CUPO).run();
   if(!reserva.meta.changes)return json({error:"Se alcanzó el cupo de adjuntos. Puedes seguir enviando texto."},429);
   archivo=crypto.randomUUID();
   try{
@@ -125,19 +143,14 @@ async function enviar(db:D1Database,kv:KVNamespace|undefined,req:Request,usuario
   }catch{return json({error:"No se pudo guardar el adjunto. Reintenta o envía solo texto."},503)}
  }
  // El archivo queda privado hasta publicar el mensaje. El ID se asigna al terminar la carga.
- // Con menos de 800 IDs posibles bastan los extremos de la clave primaria.
- // Si hay huecos, mantener la comprobación exacta antes de rechazar un envío.
+ // Comprobar de nuevo dentro del INSERT. Dos envíos simultáneos no pueden tomar el último cupo.
  const id=await db.prepare(`INSERT INTO chat_mensajes(usuario,oficina,clave,momento,texto,archivo,tipo,bytes)
-  SELECT ?,?,?,?,?,?,?,? WHERE
-   NOT EXISTS(SELECT 1 FROM chat_mensajes WHERE usuario=? AND momento>=? LIMIT 1 OFFSET 9)
-   AND CASE WHEN (SELECT max(id) FROM chat_mensajes)-(SELECT min(id) FROM chat_mensajes)>=799
-    THEN NOT EXISTS(SELECT 1 FROM chat_mensajes WHERE momento>? LIMIT 1 OFFSET 799)
-    ELSE 1 END
+  SELECT ?,?,?,?,?,?,?,? WHERE ${hayCupo}
   ON CONFLICT(usuario,clave) DO NOTHING RETURNING id`)
-  .bind(usuario,oficina,clave,ahora,texto.trim(),archivo,tipo,bytes,usuario,ahora-60000,corte).first<number>("id");
+  .bind(usuario,oficina,clave,ahora,texto.trim(),archivo,tipo,bytes,...limites).first<number>("id");
  if(id)return json({id},201);
  const repetido=await previo();
- return repetido?json({id:repetido}):json({error:"Se alcanzó el límite de mensajes. Espera para volver a enviar."},429);
+ return repetido?json({id:repetido}):limite(db,usuario,ahora);
 }
 export const onRequest:PagesFunction<ChatEnv,string,Datos>=async ctx=>{
  const {request:req,data,env}=ctx,db=env.DB,s=data.sesion;

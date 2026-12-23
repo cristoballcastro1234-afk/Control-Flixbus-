@@ -125,25 +125,73 @@ test("Chat entre oficinas · autenticar, reintentar, adjuntar y caducar sin toca
  assert.equal(await revision(),antes);
 });
 
-test("Chat · límite móvil de 800 mensajes con huecos y vencimientos",async()=>{
+test("Chat · 1.000 mensajes compartidos en 24 horas, con envíos simultáneos y vencimientos",async()=>{
  const db=dbs.central;
- const enviar=async()=>{
-  const datos=new FormData();datos.set("clave",crypto.randomUUID());datos.set("texto","aviso");
+ const enviar=async(clave,usuario="admin",foto=false)=>{
+  const datos=new FormData();datos.set("clave",clave);datos.set("texto","aviso");
+  if(foto)datos.set("archivo",new File([Uint8Array.of(137,80,78,71,13,10,26,10,0,0,0,0)],"aviso.png",{type:"image/png"}));
   const f=new Response(datos);
   return mf.dispatchFetch(origen+"/api/chat",{method:"POST",body:await f.arrayBuffer(),
-   headers:{Origin:origen,Cookie:admin,"X-Chat-Usuario":"admin","Content-Type":f.headers.get("Content-Type")}});
+   headers:{Origin:origen,Cookie:usuario==="admin"?admin:operador,"X-Chat-Usuario":usuario,"Content-Type":f.headers.get("Content-Type")}});
  };
- // El primer acceso crea las tablas aunque la prueba se ejecute por separado.
  await api("chat",admin,null,200,{"X-Chat-Usuario":"admin"});
+ const reservas=()=>db.prepare("SELECT count(*) AS n FROM chat_cupo").first("n");
+ const total=()=>db.prepare("SELECT count(*) AS n FROM chat_mensajes").first("n");
  try{
-  await db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<799)
+  // IDs discontinuos para comprobar que los huecos no consumen cupo.
+  await db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<999)
    INSERT INTO chat_mensajes(id,usuario,oficina,clave,momento,texto,archivo,tipo,bytes)
    SELECT i*2,'local','curico','test-'||i,?,'aviso','','',0 FROM n`).bind(Date.now()).run();
-  assert.equal((await enviar()).status,201);
-  assert.equal((await enviar()).status,429);
-  await db.prepare("UPDATE chat_mensajes SET momento=0 WHERE id=2").run();
-  assert.equal((await enviar()).status,201);
+  const intentos=["admin","operador"].map(u=>[crypto.randomUUID(),u]);
+  const resultados=await Promise.all(intentos.map(args=>enviar(...args)));
+  assert.deepEqual(resultados.map(r=>r.status).sort(),[201,429]);
+  const ganador=resultados.findIndex(r=>r.status===201);
+  const original=await resultados[ganador].json();
+  assert.match((await resultados[1-ganador].json()).error,/1\.000/);
+  const reintento=await enviar(...intentos[ganador]);
+  assert.equal((await reintento.json()).id,original.id);
+  assert.equal(await total(),1000);
+  const antes=await reservas();
+  assert.equal((await enviar(crypto.randomUUID(),"admin",true)).status,429);
+  assert.equal(await reservas(),antes);
+  await db.prepare("UPDATE chat_mensajes SET momento=? WHERE id=2").bind(Date.now()-86400001).run();
+  assert.equal((await enviar(crypto.randomUUID())).status,201);
+  assert.equal(await total(),1000);
+  await db.prepare("DELETE FROM chat_mensajes WHERE id<=40").run();
+  await db.prepare("UPDATE chat_mensajes SET usuario='admin' WHERE id BETWEEN 42 AND 60").run();
+  const rapido=await enviar(crypto.randomUUID(),"admin",true);
+  assert.equal(rapido.status,429);
+  assert.match((await rapido.json()).error,/10 mensajes por minuto/);
+  assert.equal(await reservas(),antes);
  }finally{await db.prepare("DELETE FROM chat_mensajes").run()}
+});
+
+if(process.env.PILOT_BROWSER==="1")test("Chat en navegador · una sola lectura al coincidir el envío y el aviso",async()=>{
+ const {chromium}=await import("playwright");
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+ try{
+  const page=await browser.newPage();
+  page.setDefaultTimeout(8000);
+  let lecturas=0;
+  page.on("request",r=>{if(new URL(r.url()).pathname==="/api/chat"&&r.method()==="GET"&&r.resourceType()==="fetch")lecturas++});
+  await page.goto((await mf.ready).origin+"/login");
+  await page.fill("#usuario","admin");
+  await page.fill("#password",password);
+  await page.click("#boton");
+  await page.waitForFunction(()=>document.querySelector("#estadoConexion")?.textContent.includes("En tiempo real"));
+  await page.click("#abrirChat");
+  await page.locator("#chatVacio").waitFor({state:"visible"});
+  const inicial=lecturas;
+  await page.fill("#chatTexto","Aviso compartido");
+  await page.click("#chatEnviar");
+  await page.locator("#chatLista .chat-msg").waitFor();
+  await delay(500);
+  assert.equal(lecturas-inicial,1);
+  assert.equal(await page.locator("#chatLista .chat-msg").count(),1);
+ }finally{
+  await browser.close();
+  await dbs.central.prepare("DELETE FROM chat_mensajes").run();
+ }
 });
 
 test("La página principal no autoriza dominios ajenos ni vistas previas",async()=>{
