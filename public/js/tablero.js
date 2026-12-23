@@ -210,20 +210,35 @@ function mostrarLlegadas(llegadas){
  }
  lista.scrollTop=scroll;
 }
-function gpsTexto(r,g){
- if(!r.oficial||r.cancelado||r.eliminado||r.horaReal)return "";
- if(!g)return "FlixBus · Programado · Sin estimación reciente";
+function partesGPS(r,g){
+ if(!r.oficial||r.cancelado||r.eliminado||r.horaReal)return null;
+ if(!g)return {detalle:"Programado · Sin estimación reciente"};
  const parts=[];
+ let estimada="";
  // gpsVigente ya verificó la consulta. La estimación puede haber sido
  // calculada antes y seguir publicada en esa misma respuesta de FlixBus.
  for(const [etiqueta,d] of [["Salida",g.salida],["Llegada",g.llegada]]){
   if(!d)continue;
   // Mostrar el minuto de la hora publicada, sin redondear los segundos al siguiente.
   const min=Math.floor(d.segundos/60),dif=min===0?"":min>0?" (+"+min+" min)":" ("+min+" min)";
-  parts.push(etiqueta+(d.tipo==="ACTUAL"?" informada ":" estimada ")+d.hora+dif);
+  const texto=etiqueta+(d.tipo==="ACTUAL"?" informada ":" estimada ")+d.hora;
+  if(etiqueta==="Salida"&&d.tipo==="ESTIMATED"){
+   estimada=texto;
+   parts.push(dif);
+  }else parts.push(texto+dif);
  }
  if(!parts.length)parts.push(g.gps?"Programado, sin estimación":"Programado, sin datos GPS");
- return "FlixBus · "+parts.join(" · ");
+ return {estimada,detalle:parts.join(" · ")};
+}
+function pintarGPS(el,r,g){
+ const info=partesGPS(r,g);
+ el.hidden=!info;
+ if(!info){setText(el,"");return}
+ const {estimada="",detalle}=info;
+ const prefijo="FlixBus · ";
+ if(el.textContent===prefijo+estimada+detalle)return;
+ if(estimada)el.replaceChildren(prefijo,elem("strong","",estimada),detalle);
+ else setText(el,prefijo+detalle);
 }
 function salidaConfirmada(r){
  const confirmado=serverRows.get(key(r));
@@ -700,8 +715,7 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
    if(first)sec.firstPending=n.row;
    const g=r.oficial&&li.get(gpsKey(r))&&gi.get(gpsKey(r));
    updateRow(n,r,first,next===r,g);
-   const gt=gpsTexto(r,g);
-   setText(n.gps,gt);n.gps.hidden=!gt;
+   pintarGPS(n.gps,r,g);
   }
   const info=resumenDestino(rows);
   sec.earlier.hidden=porColumnas||!!filter||!!search||!info.despachados;

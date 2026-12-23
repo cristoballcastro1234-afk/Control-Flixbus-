@@ -18,22 +18,25 @@ test("Tablero · distingue la última consulta, el cálculo de FlixBus y la sali
   const g={...r,gps:true,salida:{tipo:"ESTIMATED",hora:"12:52",segundos:1043,actualizado:Date.parse("2026-12-23T15:15:24Z")}};
   gpsSnapshot={fecha,actualizado:Date.now(),rows:[g]};
   const dato=()=>gpsVigente()?gpsIndex(gpsSnapshot.rows).get(gpsKey(r)):null;
-  const texto=gpsTexto(r,dato()),etiqueta=avisoSinSalida(r,dato().salida);
+  const texto=partesGPS(r,dato()),etiqueta=avisoSinSalida(r,dato().salida);
   const otra=gpsIndex(gpsSnapshot.rows).get(gpsKey({...r,slotIndex:43}));
   const confirmado=avisoSinSalida(r,{...g.salida,tipo:"ACTUAL"});
-  const marcada=gpsTexto({...r,horaReal:"12:55"},g);
-  const fraccion=gpsTexto({...r,horaPlan:"12:49"},{salida:{tipo:"ESTIMATED",hora:"13:15",segundos:1590}});
+  const marcada=partesGPS({...r,horaReal:"12:55"},g);
+  const fraccion=partesGPS({...r,horaPlan:"12:49"},{salida:{tipo:"ESTIMATED",hora:"13:15",segundos:1590}});
   gpsSnapshot.actualizado-=600000;
-  ({texto,etiqueta,otra,confirmado,marcada,fraccion,real:r.horaReal,vencido:gpsTexto(r,dato()),local:avisoSinSalida(r,dato()?.salida)})
+  ({texto,etiqueta,otra,confirmado,marcada,fraccion,real:r.horaReal,vencido:partesGPS(r,dato()),local:avisoSinSalida(r,dato()?.salida)})
  `,ctx);
- assert.equal(ver.texto,"FlixBus · Salida estimada 12:52 (+17 min)");
+ assert.equal(ver.texto.estimada,"Salida estimada 12:52");
+ assert.equal(ver.texto.detalle," (+17 min)");
  assert.equal(ver.etiqueta,"Estimada 12:52");
  assert.equal(ver.otra,undefined);
  assert.equal(ver.confirmado,"Falta marcar salida");
- assert.equal(ver.marcada,"");
- assert.match(ver.fraccion,/13:15 .*26 min/);
+ assert.equal(ver.marcada,null);
+ assert.equal(ver.fraccion.estimada,"Salida estimada 13:15");
+ assert.equal(ver.fraccion.detalle," (+26 min)");
  assert.equal(ver.real,"");
- assert.match(ver.vencido,/Sin estimación reciente/);
+ assert.equal(ver.vencido.estimada,undefined);
+ assert.match(ver.vencido.detalle,/Sin estimación reciente/);
  assert.equal(ver.local,"10 min sin marcar");
 });
 test("Migraciones SQLite, semilla de 86 horarios y auditoría diaria",()=>{

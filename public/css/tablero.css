@@ -587,6 +587,7 @@ nav button{font-size:clamp(13px,1vw,15px)}
 .ride .gps-line,.extra-label,.saving-mark,.memo,.reason{font-size:var(--rotulo);overflow-wrap:anywhere;grid-column:1/-1}
 .gps-line,.extra-label,.memo,.saving-mark{display:block;margin-top:6px;font-weight:515;line-height:1.35}
 .ride .gps-line{color:#395647;font-size:13px}
+.gps-line strong{font-weight:760}
 .extra-label{font-weight:670;margin-top:3px}
 .memo{white-space:pre-wrap}
 .estado-detalle{font-weight:660;color:var(--ambar)}
