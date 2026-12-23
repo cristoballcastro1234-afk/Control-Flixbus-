@@ -17,8 +17,26 @@ const nodes=new Map(),sections=new Map();
 const compactLayout=matchMedia("(max-width:990px)");
 const mobile=matchMedia("(pointer:coarse) and (hover:none) and (max-width:800px), (pointer:coarse) and (hover:none) and (max-width:1024px) and (max-height:540px)");
 let anteriores=false,printing=false;
-function cronologicoMovil(){return mobile.matches&&!printing;}
-function columnasPC(){return !mobile.matches&&!printing;}
+// Mantener la lista actual en tablets y el tablero normal en computadores, incluso con ventana angosta.
+const formatoTelefono=matchMedia("(max-width:600px), (orientation:landscape) and (max-height:540px)");
+let prefiereColumnas=false;
+function esTelefono(){return mobile.matches&&formatoTelefono.matches&&!printing}
+function columnasTelefono(){return esTelefono()&&prefiereColumnas}
+function listaMovil(){return mobile.matches&&!printing&&!columnasTelefono()}
+function claveVista(){return "control.vista.celular."+usuarioActual}
+function elegirVista(columnas){
+ if(!esTelefono()||!loaded||columnas===prefiereColumnas)return;
+ prefiereColumnas=columnas;
+ try{localStorage.setItem(claveVista(),columnas?"columnas":"lista")}catch{/* Se mantiene en esta sesión. */}
+ render();
+}
+function mostrarSelector(){
+ const disponible=esTelefono();
+ $("vistaCelular").hidden=!disponible;
+ $("verTodos").hidden=disponible;
+ $("vistaLista").setAttribute("aria-pressed",String(!prefiereColumnas));
+ $("vistaColumnas").setAttribute("aria-pressed",String(prefiereColumnas));
+}
 function separarPrograma(filas){
  const programados=[],extras=[],retirados=[];
  for(const r of filas){
@@ -215,7 +233,7 @@ function enHistorial(r){
  return salidaConfirmada(r);
 }
 function historialVisible(r){
- if(!mobile.matches||printing||search||["eliminado","despachado","cancelado","extras"].includes(filter))return true;
+ if(!listaMovil()||search||["eliminado","despachado","cancelado","extras"].includes(filter))return true;
  return enHistorial(r)===anteriores;
 }
 function setHistorial(valor){anteriores=valor;filter="";$("filtro").value="";search="";$("buscar").value="";render();}
@@ -250,6 +268,7 @@ async function refresh(){if(polling||logout)return;polling=true;const startEpoch
 function configureOffice(d){
  if(!d.oficina||!d.destinos||!Array.isArray(d.oficinas))throw Error("Oficina inválida");
  usuarioActual=d.usuario;oficinaActual=d.oficina;DEST=d.destinos;setText($("oficinaNombre"),d.oficinaNombre);
+ try{prefiereColumnas=localStorage.getItem(claveVista())==="columnas"}catch{prefiereColumnas=false}
  const select=$("oficinaSelect");select.replaceChildren();
  for(const o of d.oficinas){const el=elem("option","",o.nombre);el.value=o.id;select.append(el)}
  select.value=oficinaActual;select.hidden=d.oficinas.length<2;$("etiquetaOficina").hidden=select.hidden;
@@ -392,7 +411,7 @@ function deshacer(){
   aviso("La ficha cambió. Revísala antes de corregirla.");
   return;
  }
- if(mobile.matches)setHistorial(false);
+ if(listaMovil())setHistorial(false);
  queueEdit(r,u.before);
  aviso("Cambio deshecho · "+r.horaPlan+" a "+DEST[r.destino]);
 }
@@ -497,7 +516,13 @@ function createRow(r){
 function createSection(d){
  const s=elem("section","grupo lane");s.dataset.destino=d;
  const head=elem("div","lane-title grupo-head");
- const title=elem("h2","",d==="todos"?"Salidas por hora":d==="otros"?"Otros registros":"Hacia "+DEST[d]);
+ const title=elem("h2");
+ if(d==="todos"||d==="otros")title.textContent=d==="todos"?"Salidas por hora":"Otros registros";
+ else{
+  const nombre=elem("span");
+  nombre.append(elem("span","hacia","Hacia "),DEST[d]);
+  title.append(nombre);
+ }
  title.prepend(svgNode(d==="todos"?"clock":"pin",19));
  const count=elem("span","grupo-count"),subtotal=elem("span"),prevCount=elem("span");
  const rows=elem("div","stack rows");
@@ -615,9 +640,11 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
  setText($("mTotal"),programados.length);setText($("mSalida"),out.length);setText($("mCancel"),cancel.length);setText($("mAtraso"),late.length);setText($("mPend"),pending);setText($("mPct"),out.length?Math.round(out.filter(r=>delay(r)!==null&&delay(r)<=5).length/out.length*100)+"%":"—");
  const paneles=destinosPanel(),otros=all.some(r=>!paneles.includes(r.destino));
  if(!sections.size){$("tablero").replaceChildren();for(const d of [...paneles,"otros","todos"]){const s=createSection(d);sections.set(d,s);$("tablero").append(s.s)}}
- $("mobileHistory").hidden=!mobile.matches||printing;
+ const lista=listaMovil(),porColumnas=columnasTelefono();
+ mostrarSelector();
+ $("mobileHistory").hidden=!lista;
  $("mostrarDia").hidden=printing||(!search&&!filter);
- if(mobile.matches){
+ if(lista){
   const scope=all.filter(r=>!r.eliminado),done=scope.filter(enHistorial).length;
   setText($("porCompletar"),"Por salir ("+(scope.length-done)+")");
   setText($("salidasAnteriores"),"Salidas anteriores ("+done+")");
@@ -625,11 +652,12 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
   $("salidasAnteriores").setAttribute("aria-pressed",String(!search&&anteriores));
  }
  const valid=new Set(all.map(key));for(const [k,n] of nodes){if(!valid.has(k)){n.row.remove();nodes.delete(k)}}
- const ahoraMin=minutes(horaChile()),mezclado=cronologicoMovil()||(!printing&&compactLayout.matches);
- const esPC=columnasPC()&&!compactLayout.matches&&paneles.length>1;
- $("tablero").className=!printing&&mobile.matches?"chronological phone":mezclado?"chronological day":esPC?"columns":"single";
+ const ahoraMin=minutes(horaChile()),mezclado=lista||(!printing&&!porColumnas&&compactLayout.matches);
+ const esPC=!mobile.matches&&!printing&&!compactLayout.matches&&paneles.length>1;
+ $("tablero").className=porColumnas?"phone-columns":lista?"chronological phone":mezclado?"chronological day":esPC?"columns":"single";
+ if(porColumnas)$("tablero").style.setProperty("--destinos",String(paneles.length));
  $("tablero").classList.toggle("dia-completo",!mobile.matches&&!printing);
- $("filtro").options[0].textContent=mobile.matches?"Todos los estados":"Todo el día";
+ $("filtro").options[0].textContent=lista?"Todos los estados":"Todo el día";
  $("mAtraso").parentElement.classList.toggle("alert",late.length>0);
  $("atrasosMovil").classList.toggle("alert",late.length>0);
  setText($("atrasosMovil"),late.length?late.length+" con atraso":"Sin atrasos");
@@ -641,11 +669,11 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
  }
  for(const d of (mezclado?["todos"]:[...paneles,"otros"])){
   const sec=sections.get(d),rows=filasDelGrupo(all,d).slice();
-  if(mobile.matches&&anteriores&&!printing&&!search)rows.reverse();
+  if(lista&&anteriores&&!search)rows.reverse();
   const next=rows.find(r=>coincideEstado(r,"proximas",ahoraMin));
   let visible=0,prev=null;
   sec.firstPending=null;
-  sec.head.hidden=mobile.matches&&!printing;
+  sec.head.hidden=lista;
   for(const r of rows){
    const k=key(r);
    let n=nodes.get(k);
@@ -666,19 +694,24 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
    setText(n.gps,gt);n.gps.hidden=!gt;
   }
   const info=resumenDestino(rows);
-  sec.earlier.hidden=!!filter||!!search||!info.despachados;
-  setText(sec.subtotal,filter||search?visible+" de "+rows.length:info.sinSalida+" por salir"+(info.cancelados?" · "+info.cancelados+" canc.":"")+(info.despachados?" · ":""));
+  sec.earlier.hidden=porColumnas||!!filter||!!search||!info.despachados;
+  setText(sec.subtotal,filter||search?visible+" de "+rows.length:porColumnas?info.sinSalida+" por salir":info.sinSalida+" por salir"+(info.cancelados?" · "+info.cancelados+" canc.":"")+(info.despachados?" · ":""));
   setText(sec.prevCount,info.despachados+(info.despachados===1?" despachado":" despachados"));
-  sec.jump.hidden=mobile.matches||printing;
+  sec.jump.hidden=lista||printing;
   sec.jump.disabled=!sec.firstPending;
-  sec.rows.tabIndex=!mobile.matches&&!printing?0:-1;
+  sec.rows.tabIndex=lista||printing?-1:0;
   sec.empty.hidden=visible>0;
-  setText(sec.empty,filter||search?"No hay servicios para este filtro.":mobile.matches&&anteriores?"Sin salidas anteriores.":mobile.matches?"Sin salidas pendientes.":"Sin registros de hoy.");
+  setText(sec.empty,porColumnas?(filter||search?"Sin resultados":"Sin salidas"):filter||search?"No hay servicios para este filtro.":mobile.matches&&anteriores?"Sin salidas anteriores.":mobile.matches?"Sin salidas pendientes.":"Sin registros de hoy.");
  }
- const filtroActual=JSON.stringify([fecha,filter,search]);
+ const filtroActual=JSON.stringify([fecha,filter,search,porColumnas]);
  if(ultimoFiltro!==filtroActual){
   ultimoFiltro=filtroActual;
-  for(const sec of sections.values())sec.rows.scrollTop=0;
+  // Al entrar en columnas, acercar cada destino a su primer bus pendiente
+  // sin moverlo otra vez al recibir una actualización o editar una ficha.
+  for(const sec of sections.values()){
+   if(sec.s.hidden)continue;
+   sec.rows.scrollTop=porColumnas&&!search&&!filter&&sec.firstPending?sec.firstPending.offsetTop:0;
+  }
  }
 }
 function normalizarBusqueda(value){
@@ -759,6 +792,9 @@ $("size").addEventListener("click",()=>{
  setText($("size").querySelector(".size-caption"),large?"Reducir letra":"Agrandar letra");
 });
 compactLayout.addEventListener("change",render);
+formatoTelefono.addEventListener("change",render);
+$("vistaLista").addEventListener("click",()=>elegirVista(false));
+$("vistaColumnas").addEventListener("click",()=>elegirVista(true));
 $("fold").addEventListener("click",()=>{
  $("fold").setAttribute("aria-expanded",String($("fold").getAttribute("aria-expanded")!=="true"));
 });

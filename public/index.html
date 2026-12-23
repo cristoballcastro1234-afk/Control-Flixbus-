@@ -5,8 +5,8 @@
 <meta name="theme-color" content="#163c31">
 <title>Control de buses | FlixBus</title>
 <link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico?v=flix-1">
-<link rel="stylesheet" href="/css/tablero.css?v=4-chat-2">
-<script src="/js/tablero.js?v=4-chat-2" defer></script>
+<link rel="stylesheet" href="/css/tablero.css?v=4-vistas-1">
+<script src="/js/tablero.js?v=4-vistas-1" defer></script>
 <script src="/js/chat.js?v=4-chat-2" defer></script>
 </head>
 <body class="large">
@@ -82,6 +82,14 @@
   <div class="tools">
    <div class="vista-general">
     <button id="verTodos" title="Quitar filtros y ver todos los destinos">Todos los destinos</button>
+    <div id="vistaCelular" role="group" aria-label="Vista de los horarios" hidden>
+     <button type="button" id="vistaLista" aria-pressed="true" aria-controls="tablero">
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5h1m4 0h9M3 10h1m4 0h9M3 15h1m4 0h9"/></svg>Lista
+     </button>
+     <button type="button" id="vistaColumnas" aria-pressed="false" aria-controls="tablero">
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M7.5 3v14m5-14v14"/></svg>Columnas
+     </button>
+    </div>
     <button id="abrirChat" aria-haspopup="dialog" disabled>
      <svg aria-hidden="true" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M6 3.5h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7L5 21v-3.7a3 3 0 0 1-2-2.8v-8a3 3 0 0 1 3-3Z"/><path d="M8 9h8M8 12.5h5"/></svg>
      <span>Chat<span class="chat-largo"> de oficinas</span></span><span id="chatNuevo" hidden>Nuevo</span>

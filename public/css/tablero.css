@@ -779,3 +779,99 @@ dialog#dlgMedio{width:min(96vw,890px);max-height:96dvh}
  #dlgChat.teclado #chatForm{max-height:58%;overflow-y:auto;padding-block:5px}
  #dlgChat.teclado .chat-head{padding-block:4px}
 }
+
+/* Solo en teléfono. El selector comparte la fila del chat. */
+#vistaCelular{
+ display:flex;align-items:center;gap:2px;padding:3px;
+ border:1px solid #afc1ae;background:#d9e4d6;border-radius:10px
+}
+#vistaCelular button{min-height:39px;gap:6px;padding-inline:12px;font-weight:640;color:#305241}
+#vistaCelular button[aria-pressed=true]{background:var(--verde);color:#fff;border-radius:7px}
+@media(max-width:390px){
+ #vistaCelular button{padding-inline:8px;gap:4px;font-size:13px}
+}
+@media(max-width:350px){
+ #vistaCelular button{padding-inline:7px}
+ #vistaCelular svg{display:none}
+}
+
+/* Todas las columnas caben en el ancho del teléfono, incluso en vertical. */
+#tablero.phone-columns{
+ display:grid;grid-template-columns:repeat(var(--destinos),minmax(0,1fr));
+ grid-auto-rows:max(345px,calc(100dvh - 308px));gap:5px;
+ margin-inline:-6px;--pad:6px
+}
+.phone-columns .lane{
+ display:flex;flex-direction:column;min-height:0;
+ border-radius:9px;margin:0;width:100%;max-width:none
+}
+.phone-columns .lane[data-destino=otros]{grid-column:1/-1}
+.phone-columns .stack{
+ min-height:0;overflow-y:auto;overscroll-behavior-y:contain;
+ scrollbar-width:thin;scrollbar-color:#8caa96 transparent
+}
+.phone-columns .stack:focus-visible{outline:3px solid #408464;outline-offset:-3px}
+.phone-columns .lane-title{
+ flex:none;flex-direction:column;text-align:center;align-items:stretch;
+ padding:7px 4px 5px;gap:5px
+}
+.phone-columns .lane-title h2{display:block;font-size:clamp(13px,3.9vw,18px);letter-spacing:-.025em}
+.phone-columns .lane-title :is(.hacia,.glyph,svg){display:none}
+.phone-columns .lane-title .grupo-count{font-size:12px;margin-top:1px}
+.phone-columns .jump{width:100%;white-space:normal;min-height:37px;padding:4px 1px;font-size:clamp(12px,3.2vw,14px);border-radius:5px}
+.phone-columns .jump:disabled{background:#355c4c}
+#tablero.phone-columns .empty{font-size:13px;overflow-wrap:anywhere;color:var(--soft);padding:20px 5px}
+@media(orientation:landscape){
+ #tablero.phone-columns{grid-auto-rows:90dvh;gap:8px;margin-inline:0;--pad:9px}
+ .phone-columns .lane-title{flex-direction:row;align-items:center;justify-content:space-between;min-height:52px;padding:6px 8px;text-align:left}
+ .phone-columns .jump{width:auto;min-height:40px;padding:4px 6px;flex-shrink:0;max-width:50%;font-size:13px}
+ .phone-columns .lane-title h2{font-size:16px}
+}
+@container(max-width:315px){
+ .phone-columns .rideTitle{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:4px}
+ .phone-columns .time{grid-area:1/1;align-items:flex-start;min-height:44px}
+ .phone-columns .ride .time b{font-size:clamp(21px,38cqi,30px)}
+ .phone-columns .time .ver-viaje{font-size:11px;white-space:nowrap}
+ .phone-columns .time .ver-viaje .glyph{display:none}
+ .phone-columns .options{grid-area:1/2;min-width:0;min-height:44px}
+ .phone-columns .path{grid-area:2/1/3/-1}
+ .phone-columns .path:not(:has(> :not([hidden]))){display:none}
+ .phone-columns .route,.phone-columns .journey,.phone-columns .terminal,.phone-columns .via{display:block;font-size:13px}
+ .phone-columns .terminal{white-space:normal}
+ .phone-columns .ruta-intermedia .terminal:before{content:none}
+ .phone-columns .journey .glyph,.phone-columns .status .glyph{display:none}
+ .phone-columns .progress{grid-area:3/1/4/-1;text-align:left;line-height:1.2}
+ .phone-columns .status{font-size:12px;white-space:normal;overflow-wrap:anywhere}
+ .phone-columns .sent .status{padding:4px 5px}
+ .phone-columns .previous{display:block;padding-block:4px}
+ .phone-columns .previous-text{width:100%;justify-content:flex-start;font-size:12px}
+ .phone-columns .previous .use{max-width:100%;width:100%;padding:4px 1px;min-height:40px;margin-top:5px}
+ .phone-columns .marks,.phone-columns .fields{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin-top:7px}
+ .phone-columns .field+.field{border:0}
+ .phone-columns .field label{font-size:12px;text-align:left;margin-bottom:2px}
+ .phone-columns .field input{font-size:17px;min-height:39px;max-width:100%;padding-inline:1px}
+ .phone-columns .sent .field input{min-height:29px}
+ .phone-columns .mark{padding:5px 1px;font-size:13px;min-height:42px;gap:3px;border-radius:6px}
+ .phone-columns .gps-line,.phone-columns .memo,.phone-columns .reason,.phone-columns .extra-label{font-size:12px;line-height:1.27}
+ .phone-columns .reason{align-items:start;flex-direction:column}
+ .phone-columns .reason button{padding:4px 0;width:100%;font-size:13px}
+}
+@container(max-width:170px){
+ .phone-columns .rideTitle{grid-template-columns:minmax(0,1fr) 29px;gap:3px 0}
+ .phone-columns .options{margin-right:-3px}
+ .phone-columns .path,.phone-columns .progress{text-align:center}
+ .phone-columns .ride .time b{font-size:clamp(20px,27cqi,29px)}
+ .phone-columns .status,.phone-columns .route,.phone-columns .journey,.phone-columns .terminal,.phone-columns .via{font-size:12px}
+ .phone-columns .field label{text-align:center}
+ .phone-columns .ride .campo-busNum label{display:none}
+ .phone-columns .ride:not(.sent) .field:not(.campo-busNum):has(input:placeholder-shown:not(:focus)){display:none}
+ .phone-columns .previous-text{text-align:center}
+ .phone-columns .mark{font-size:clamp(12px,12cqi,14px)}
+}
+.phone-columns .ride{padding-block:8px 11px;overflow-wrap:anywhere}
+.phone-columns .ride+.ride{border-top:2px solid var(--linea)}
+.phone-columns .current{box-shadow:inset 0 3px 0 #51865d}
+.phone-columns .current.late{box-shadow:inset 0 3px 0 #bf7727}
+@media(max-width:350px){
+ #tablero.phone-columns{--pad:4px;gap:3px;margin-inline:-5px}
+}

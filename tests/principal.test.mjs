@@ -319,6 +319,25 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
    assert.equal(await page.locator("header .coach").count(),1);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
+  assert.ok(await pc.locator("#vistaCelular").isHidden());
+  assert.equal(await movil.locator("#vistaLista").getAttribute("aria-pressed"),"true");
+  await movil.click("#vistaColumnas");
+  const columnas=movil.locator(".lane:visible");
+  assert.deepEqual(await columnas.locator("h2").allInnerTexts(),["Santiago","Curicó","Santa Cruz"]);
+  assert.ok(await movil.locator("#mobileHistory").isHidden());
+  assert.equal(await movil.locator(".ir-pendiente:visible").count(),3);
+  assert.equal(await movil.locator(".fila:visible").count(),horas.length);
+  assert.ok(await columnas.evaluateAll(lanes=>lanes.every((lane,i)=>{
+   const rect=lane.getBoundingClientRect();
+   return rect.top===lanes[0].getBoundingClientRect().top&&rect.right<=innerWidth&&
+    (!i||rect.left>=lanes[i-1].getBoundingClientRect().right)&&
+    [...lane.querySelectorAll(".fila")].every(row=>row.dataset.destino===lane.dataset.destino);
+  })));
+  await movil.reload();
+  await movil.waitForSelector('#vistaColumnas[aria-pressed="true"]');
+  assert.equal(await columnas.count(),3);
+  await movil.click("#vistaLista");
+  assert.deepEqual(await movil.locator(".fila:visible .hora").allTextContents(),horas);
   assert.equal(await movil.locator(".ir-pendiente:visible").count(),0);
   assert.equal(await pc.locator(".ir-pendiente:visible").count(),3);
   async function comprobarDiaPC(){
@@ -381,6 +400,12 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   const salida=await pc.locator(fila+" [name=horaReal]").inputValue();
   assert.ok(await pc.locator(fila+" .marks").isHidden());
   assert.equal(await movil.locator(".fila:visible").count(),1);
+  await movil.click("#vistaColumnas");
+  assert.deepEqual(await columnas.locator("h2").allInnerTexts(),["Santiago"]);
+  assert.equal(await movil.locator(".fila:visible").count(),2);
+  assert.equal(await movil.locator(fila+" [name=horaReal]").inputValue(),salida);
+  await movil.click("#vistaLista");
+  assert.ok(await movil.locator(fila).isHidden());
   await movil.setViewportSize({width:890,height:390});
   assert.ok(await movil.locator("#mobileHistory").isVisible());
   assert.equal(await movil.locator(".fila:visible").count(),1);
