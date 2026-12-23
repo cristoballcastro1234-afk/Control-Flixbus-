@@ -9,6 +9,30 @@
  let adjunto=null,clave="",ocupado=false,leyendo=false,pendiente=false,ultimo=0,primero=0;
  let sesionVista=0,intervalo,reenviar,mediaURL="",cargaMedia,forzarFinal=false;
  let socket=null,reconectar,intentos=0,latido,renovar,pong=0;
+ // Por pestaña y día UTC. Solo se guardan contadores, nunca mensajes ni identidad.
+ // Este presupuesto es propio del chat. El tablero y el GPS no pasan por aquí.
+ const topes={conexiones:150,lecturas:400};
+ const llave="control.chat.consumo.v1";
+ let uso;
+ try{uso=JSON.parse(sessionStorage.getItem(llave))}catch{}
+ function disponible(tipo){
+  const dia=Math.floor(Date.now()/86400000);
+  if(uso?.dia!==dia)uso={dia,conexiones:0,lecturas:0};
+  return (Number(uso[tipo])||0)<topes[tipo];
+ }
+ function gastar(tipo){
+  if(!disponible(tipo))return false;
+  uso[tipo]=(Number(uso[tipo])||0)+1;
+  try{sessionStorage.setItem(llave,JSON.stringify(uso))}catch{}
+  return true;
+ }
+ const ahorro="Avisos automáticos en pausa. Pulsa Actualizar para ver mensajes nuevos.";
+ function retirarVencidos(ahora){
+  for(const fila of lista.querySelectorAll("[data-momento]")){
+   if(Number(fila.dataset.momento)<=ahora-86400000)fila.remove();
+  }
+  $("chatVacio").hidden=!!lista.childElementCount;
+ }
  async function pedir(query="",body){
   const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),body||query.includes("archivo=")?90000:16000);
   try{
@@ -76,9 +100,13 @@
  function avisoChat(msg){
   $("chatAviso").hidden=!msg;setText($("chatAviso").firstElementChild,msg);
  }
- async function leer(anteriores=false){
+ async function leer(anteriores=false,manual=false){
   if(!dlg.open||document.hidden)return;
   if(leyendo){pendiente=true;return}
+  if(!manual&&!gastar("lecturas")){
+   avisoChat(ahorro);
+   return;
+  }
   const vista=sesionVista;
   leyendo=true;$("chatAnteriores").disabled=true;
   try{
@@ -86,7 +114,7 @@
    const datos=await pedir(anteriores?"?antes="+primero:ultimo?"?desde="+ultimo:"");
    if(vista!==sesionVista)return;
    lista.querySelector(".chat-cargando")?.remove();
-   for(const fila of [...lista.children])if(Number(fila.dataset.momento)<=datos.ahora-86400000)fila.remove();
+   retirarVencidos(datos.ahora);
    const seguir=forzarFinal||inicial||historial.scrollHeight-historial.scrollTop-historial.clientHeight<60;
    const altura=historial.scrollHeight;
    const filas=datos.mensajes.map(burbuja);
@@ -99,7 +127,8 @@
      if(!inicial&&datos.mas)pendiente=true;
     }
    }
-   avisoChat("");$("chatVacio").hidden=!!lista.childElementCount;$("chatNuevo").hidden=true;
+   avisoChat(disponible("lecturas")?"":ahorro);
+   $("chatVacio").hidden=!!lista.childElementCount;$("chatNuevo").hidden=true;
    if(anteriores)historial.scrollTop+=historial.scrollHeight-altura;
    else if(seguir){bajar();forzarFinal=false}
    else if(filas.length)$("chatUltimo").hidden=false;
@@ -134,8 +163,14 @@
   dlg.showModal();ajustarVentana();forzarFinal=true;
   lista.replaceChildren(elem("p","chat-cargando","Cargando mensajes…"));
   $("chatAnteriores").hidden=$("chatVacio").hidden=$("chatUltimo").hidden=true;
-  avisoChat("");void leer();conectar();
-  intervalo=setInterval(()=>leer(),120000);
+  avisoChat("");void leer(false,true);conectar();
+  // Una conexión sana entrega avisos y vuelve a conciliar al renovarse.
+  // Si se corta, solo consultar con el chat abierto y la pestaña visible.
+  intervalo=setInterval(()=>{
+   if(document.hidden||!dlg.open)return;
+   retirarVencidos(official().getTime());
+   if(navigator.onLine&&socket?.readyState!==WebSocket.OPEN)void leer();
+  },120000);
  }
  dlg.addEventListener("close",()=>{
   sesionVista++;clearInterval(intervalo);
@@ -144,8 +179,8 @@
  });
  $("abrirChat").addEventListener("click",()=>abrir());
  document.addEventListener("avisobus",e=>abrir(e.detail));
- $("chatAnteriores").addEventListener("click",()=>leer(true));
- $("chatActualizar").addEventListener("click",()=>leer());
+ $("chatAnteriores").addEventListener("click",()=>leer(true,true));
+ $("chatActualizar").addEventListener("click",()=>leer(false,true));
  $("chatUltimo").addEventListener("click",bajar);
  historial.addEventListener("scroll",()=>{
   if(historial.scrollHeight-historial.clientHeight-historial.scrollTop<25)$("chatUltimo").hidden=true;
@@ -194,9 +229,14 @@
   if(adjunto)body.set("archivo",adjunto,"adjunto");
   bloquear(true);estado.textContent=adjunto?"Subiendo adjunto…":"Enviando…";
   try{
-   await pedir("",body);
+   const enviado=await pedir("",body);
    texto.value="";elegir(null);forzarFinal=true;
-   if(dlg.open)void leer();
+   if(dlg.open){
+    if(ultimo<enviado.id){
+     clearTimeout(reenviar);
+     void leer(false,true);
+    }else bajar();
+   }
   }catch(error){estado.textContent=error.message+" Tu borrador sigue aquí."}
   finally{bloquear(false)}
  });
@@ -214,6 +254,11 @@
  function conectar(){
   if(!usuarioActual||socket||document.hidden||logout||!navigator.onLine)return;
   clearTimeout(reconectar);
+  if(!gastar("conexiones")){
+   // Un fallo de red persistente no crea un bucle de reconexiones sin límite.
+   reconectar=setTimeout(conectar,86400000-(Date.now()%86400000)+1000+Math.random()*5000);
+   return;
+  }
   const url=new URL(officeURL("/api/chat"),location.origin);
   url.protocol=location.protocol==="https:"?"wss:":"ws:";
   let canal;

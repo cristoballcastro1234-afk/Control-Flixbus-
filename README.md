@@ -4,16 +4,17 @@ La página principal se publica desde `main`. Los Workers `flixbus-gps-piloto` y
 
 ## Tablero y chat de oficinas
 
-El tablero muestra todos los destinos. Sobre una lista de PC se desplaza esa columna. En el encabezado, los márgenes o la barra de la página se mueven todas juntas. Desde el menú de un viaje se puede preparar un aviso con la hora, el origen, el destino y la máquina. El usuario revisa el mensaje y pulsa **Enviar**.
+El tablero muestra todos los destinos. En PC cada columna tiene su propia barra de desplazamiento. «Ir al pendiente» solo mueve la lista correspondiente. En el celular se conserva la lista cronológica. Desde el menú de un viaje se puede preparar un aviso con la hora, el origen, el destino y la máquina. El usuario revisa el mensaje y pulsa **Enviar**.
 
 El chat es compartido por las cinco oficinas con sesión activa. La oficina de envío se valida con los permisos de la cuenta. El chat no importa notas de los turnos. Evitar compartir datos personales de pasajeros. Los mensajes dejan de estar disponibles a las 24 horas. La limpieza física de mensajes vencidos se hace al abrir el chat o enviar un mensaje. Los archivos caducan por TTL.
 
-Pages crea automáticamente las tablas independientes `chat_mensajes` y `chat_cupo` en la D1 central al usar el chat. Los adjuntos se guardan en el KV ya vinculado, bajo el prefijo exclusivo `chat-oficinas:v1:` y una clave aleatoria. Para abrir un adjunto se verifica la sesión y la vigencia en D1. KV puede tardar alrededor de un minuto en propagar un archivo. El canal `chat-oficinas-v1` usa OfficeHub solo para avisos. No difunde contenido por WebSocket ni invalida las revisiones de horarios. Con el tablero visible mantiene una conexión de avisos. Las lecturas de mensajes se hacen al abrir el chat y mientras está abierto.
+Pages crea automáticamente las tablas independientes `chat_mensajes` y `chat_cupo` en la D1 central al usar el chat. Los adjuntos se guardan en el KV ya vinculado, bajo el prefijo exclusivo `chat-oficinas:v1:` y una clave aleatoria. Para abrir un adjunto se verifica la sesión y la vigencia en D1. KV puede tardar alrededor de un minuto en propagar un archivo. El canal `chat-oficinas-v1` usa OfficeHub solo para avisos. No difunde contenido por WebSocket ni invalida las revisiones de horarios. Con el tablero visible mantiene una conexión de avisos. Al abrir el chat se leen los mensajes. Se actualizan al recibir un aviso o al renovar la conexión cada 14 minutos. La consulta de respaldo cada dos minutos solo se usa cuando el canal está desconectado y el chat está abierto y visible.
 
 Límites propios del chat para reservar capacidad del plan gratuito compartido
 
 - 1.200 caracteres, un archivo de hasta 15 MB por mensaje y 10 envíos por minuto por cuenta.
 - Hasta 800 mensajes y 160 reservas de adjuntos o 250 MB en total por cada 24 horas entre las cinco oficinas. Los intentos de carga reservados cuentan aunque fallen. Se puede seguir enviando texto al agotar el cupo de archivos.
+- Cada pestaña tiene un límite diario UTC de 150 intentos de conexión del chat y 400 consultas automáticas de mensajes. Si se agotan las lecturas automáticas, «Actualizar» permite consultar manualmente. Se guardan solo los contadores en sessionStorage. Al cerrar la pestaña o perder el almacenamiento se pueden reiniciar los contadores. Estos límites excluyen acciones manuales y la consulta posterior a un envío.
 - Las cuotas de Cloudflare se comparten con otras aplicaciones. Los límites internos no garantizan el consumo total de la cuenta.
 
 ## Comprobación de los Workers
@@ -35,7 +36,21 @@ El Worker con `wrangler.gps-piloto.toml` consulta la jornada de Chile por UUID d
 
 Un solo cron cada minuto y como máximo una consulta oficial por ejecución. Un día local de 24 horas suma 245 turnos de consulta por terminal, 1.225 en total, con independencia del número de operadores. Ante 401, 403 o 429 se respeta la pausa compartida del proveedor. El modo opcional de 10 minutos todo el día requiere cambiar a la vez `PILOT_GPS_MINUTOS` a `10` y la expresión a `*/2 * * * *`.
 
-Con 22 pestañas visibles durante 24 horas y WebSocket estable, la referencia es de 15.840 reconciliaciones, 3.168 conexiones, 3.168 actualizaciones por conexión, hasta 5.390 avisos GPS que causan recargas y 1.440 invocaciones del cron. Son unas 29.000 solicitudes antes de ediciones, avisos entre oficinas, reconexiones, navegación y otros servicios. El [límite diario compartido de Workers Free](https://developers.cloudflare.com/workers/platform/limits/) es de 100.000 solicitudes. [D1 Free](https://developers.cloudflare.com/d1/platform/pricing/) admite 5 millones de filas leídas y 100.000 escritas al día. Revisar asimismo el uso de CPU y Durable Objects en la cuenta.
+### Estimación para 24 pestañas visibles durante 24 horas
+
+Escenario de referencia con conexión estable. Doce personas registran y otras doce consultan. Las cifras son proyecciones de solicitudes de Workers y Pages Functions calculadas con la configuración del repositorio.
+
+| Concepto | Solicitudes diarias |
+|---|---:|
+| Tablero y GPS | 31.512 |
+| 900 guardados, unos 75 por operador | 10.800 |
+| Chat, con 100 mensajes y 50 descargas | 3.774 |
+| **Total estimado** | **46.086** |
+
+- Tablero y GPS suman 17.280 consultas cada dos minutos, 3.456 conexiones cada diez minutos, 3.456 lecturas al conectar, hasta 5.880 actualizaciones por GPS y 1.440 ejecuciones del cron. Es un cálculo conservador que cuenta avisos y consultas por separado aunque coincidan.
+- Por guardado se supone una escritura HTTP, una lectura posterior y diez lecturas de tableros notificados en la oficina y en otras estaciones. El número real depende de las paradas y de las pestañas activas en cada oficina.
+- En el chat se estiman 2.472 conexiones (103 por pestaña), 240 aperturas, hasta 412 lecturas al conectar con cuatro chats abiertos en promedio, 400 lecturas por avisos, 100 envíos, 100 lecturas posteriores al envío y 50 descargas. Con los 24 chats abiertos continuamente y el mismo tráfico se estiman hasta 7.834 solicitudes de chat. El límite local de automatización suma 13.200 solicitudes para 24 pestañas sin reinicios de contadores, más las acciones manuales.
+- No se incluyen otras aplicaciones, navegación, autenticación, reconexiones imprevistas ni otras consultas manuales. El [límite compartido de Workers Free y Pages Functions](https://developers.cloudflare.com/pages/functions/pricing/) es de 100.000 solicitudes diarias. Los mensajes sobre conexiones abiertas se contabilizan [por separado en Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/). [D1 Free](https://developers.cloudflare.com/d1/platform/pricing/) admite 5 millones de filas leídas y 100.000 escritas al día. [KV Free](https://developers.cloudflare.com/kv/platform/limits/) admite 1 GB y 1.000 escrituras diarias a claves diferentes. Revisar los consumos reales de la cuenta por separado.
 
 Cada comprobación de avisos consulta la revisión y la identidad de las otras cuatro oficinas. Cuando hay cambios se reutilizan en memoria las salidas de cada oficina mientras coincidan fecha y revisión. Si solo cambió otra oficina, la aplicación recibe las novedades sin volver a leer el listado de turnos local. Los reintentos de WebSocket se espacian hasta cinco minutos durante una caída y la consulta HTTP continúa cada minuto mientras la pestaña esté visible.
 

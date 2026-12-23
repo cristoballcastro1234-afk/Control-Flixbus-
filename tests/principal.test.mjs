@@ -125,6 +125,27 @@ test("Chat entre oficinas · autenticar, reintentar, adjuntar y caducar sin toca
  assert.equal(await revision(),antes);
 });
 
+test("Chat · límite móvil de 800 mensajes con huecos y vencimientos",async()=>{
+ const db=dbs.central;
+ const enviar=async()=>{
+  const datos=new FormData();datos.set("clave",crypto.randomUUID());datos.set("texto","aviso");
+  const f=new Response(datos);
+  return mf.dispatchFetch(origen+"/api/chat",{method:"POST",body:await f.arrayBuffer(),
+   headers:{Origin:origen,Cookie:admin,"X-Chat-Usuario":"admin","Content-Type":f.headers.get("Content-Type")}});
+ };
+ // El primer acceso crea las tablas aunque la prueba se ejecute por separado.
+ await api("chat",admin,null,200,{"X-Chat-Usuario":"admin"});
+ try{
+  await db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<799)
+   INSERT INTO chat_mensajes(id,usuario,oficina,clave,momento,texto,archivo,tipo,bytes)
+   SELECT i*2,'local','curico','test-'||i,?,'aviso','','',0 FROM n`).bind(Date.now()).run();
+  assert.equal((await enviar()).status,201);
+  assert.equal((await enviar()).status,429);
+  await db.prepare("UPDATE chat_mensajes SET momento=0 WHERE id=2").run();
+  assert.equal((await enviar()).status,201);
+ }finally{await db.prepare("DELETE FROM chat_mensajes").run()}
+});
+
 test("La página principal no autoriza dominios ajenos ni vistas previas",async()=>{
  for(const host of ["control-flixbus-piloto.pages.dev","main.control-flixbus.pages.dev","otro.test"]){
   const r=await mf.dispatchFetch("https://"+host+"/api/turnos",{headers:{Cookie:admin}});

@@ -27,7 +27,8 @@ async function preparar(db:D1Database){
    archivo TEXT NOT NULL,tipo TEXT NOT NULL,bytes INTEGER NOT NULL,UNIQUE(usuario,clave))`),
   db.prepare("CREATE INDEX IF NOT EXISTS chat_momento ON chat_mensajes(momento)"),
   db.prepare("CREATE INDEX IF NOT EXISTS chat_autor ON chat_mensajes(usuario,momento)"),
-  db.prepare("CREATE TABLE IF NOT EXISTS chat_cupo(momento INTEGER NOT NULL,bytes INTEGER NOT NULL)")
+  db.prepare("CREATE TABLE IF NOT EXISTS chat_cupo(momento INTEGER NOT NULL,bytes INTEGER NOT NULL)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS chat_cupo_fecha ON chat_cupo(momento)")
  ]);
  preparado=true;
 }
@@ -124,10 +125,14 @@ async function enviar(db:D1Database,kv:KVNamespace|undefined,req:Request,usuario
   }catch{return json({error:"No se pudo guardar el adjunto. Reintenta o envía solo texto."},503)}
  }
  // El archivo queda privado hasta publicar el mensaje. El ID se asigna al terminar la carga.
+ // Con menos de 800 IDs posibles bastan los extremos de la clave primaria.
+ // Si hay huecos, mantener la comprobación exacta antes de rechazar un envío.
  const id=await db.prepare(`INSERT INTO chat_mensajes(usuario,oficina,clave,momento,texto,archivo,tipo,bytes)
   SELECT ?,?,?,?,?,?,?,? WHERE
    NOT EXISTS(SELECT 1 FROM chat_mensajes WHERE usuario=? AND momento>=? LIMIT 1 OFFSET 9)
-   AND NOT EXISTS(SELECT 1 FROM chat_mensajes WHERE momento>? LIMIT 1 OFFSET 799)
+   AND CASE WHEN (SELECT max(id) FROM chat_mensajes)-(SELECT min(id) FROM chat_mensajes)>=799
+    THEN NOT EXISTS(SELECT 1 FROM chat_mensajes WHERE momento>? LIMIT 1 OFFSET 799)
+    ELSE 1 END
   ON CONFLICT(usuario,clave) DO NOTHING RETURNING id`)
   .bind(usuario,oficina,clave,ahora,texto.trim(),archivo,tipo,bytes,usuario,ahora-60000,corte).first<number>("id");
  if(id)return json({id},201);

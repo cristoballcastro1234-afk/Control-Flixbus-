@@ -507,7 +507,6 @@ function createSection(d){
  const info=elem("div","lane-info");
  const earlier=button("","earlier",()=>{
   rows.scrollTop=0;
-  if(s.getBoundingClientRect().top<0)s.scrollIntoView({block:"start"});
   rows.querySelector(".ride:not([hidden]) .time")?.focus({preventScroll:true});
  });
  earlier.append(svgNode("up",14),prevCount);
@@ -518,14 +517,7 @@ function createSection(d){
   const target=sec.firstPending;
   if(!target||target.hidden||!rows.contains(target))return;
   const behavior=matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth";
-  if(rows.scrollHeight>rows.clientHeight){
-   rows.scrollTo({top:target.offsetTop,behavior});
-   if(rows.getBoundingClientRect().top+Math.min(rows.clientHeight,target.offsetHeight)>innerHeight)
-    $("areaTablero").scrollIntoView({block:"start",behavior});
-  }else{
-   const top=scrollY+target.getBoundingClientRect().top-head.offsetHeight-5;
-   window.scrollTo({top,behavior});
-  }
+  rows.scrollTo({top:target.offsetTop,behavior});
   target.querySelector(".time").focus({preventScroll:true});
  });
  jump.append(svgNode("jump",16));
@@ -601,35 +593,7 @@ function updateRow(n,r,first,isNext){
  n.save.hidden=!queued;setText(n.save,queued?"Sin guardar":"");
 }
 
-// En PC, la rueda sobre una lista mueve solo esa lista. El desplazamiento
-// de la página mueve las tres por la misma distancia, sin interceptar la rueda.
-const area=$("areaTablero"), tablero=$("tablero");
-let recorrido=0, ultimoY=0, frameMedida=0, ultimoFiltro="";
-function posicionPagina(){
- return Math.min(recorrido,Math.max(0,-area.getBoundingClientRect().top));
-}
-function medirColumnas(){
- frameMedida=0;
- if(!tablero.classList.contains("columns")||printing){
-  recorrido=ultimoY=0;area.style.removeProperty("height");return;
- }
- const pilas=tablero.querySelectorAll(".lane:not([hidden]) .stack");
- recorrido=Math.max(0,...Array.from(pilas,p=>p.scrollHeight-p.clientHeight));
- area.style.height=recorrido?(tablero.offsetHeight+recorrido)+"px":"";
- ultimoY=posicionPagina();
-}
-function pedirMedida(){
- if(!frameMedida)frameMedida=requestAnimationFrame(medirColumnas);
-}
-window.addEventListener("scroll",()=>{
- if(!recorrido||printing)return;
- const y=posicionPagina(),delta=y-ultimoY;ultimoY=y;
- if(delta)for(const sec of sections.values())if(!sec.s.hidden)sec.rows.scrollTop+=delta;
-},{passive:true});
-window.addEventListener("resize",pedirMedida);
-document.fonts.ready.then(pedirMedida);
-new ResizeObserver(pedirMedida).observe(tablero);
-
+let ultimoFiltro="";
 function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFilas").hidden=true;for(const id of ["mTotal","mSalida","mPend","mAtraso","mCancel","mPct"])setText($(id),"—");setText($("fecha"),"Consultando fecha oficial de Chile…");setText($("reloj"),"");if(!sections.size)$("tablero").replaceChildren(elem("div","empty","Consultando el día operativo…"));return}setText($("fecha"),fechaFMT.format(official()));setText($("reloj"),horaChile());const actuales=currentRows();if(viajeAbierto&&$("dlgRecorrido").open)actualizarViaje(actuales.get(viajeAbierto));const all=ordenarServicios(actuales.values());const onlineGps=gpsHabilitado&&gpsVigente(),gi=gpsIndex(onlineGps?gpsSnapshot.rows:[]),li=gpsIndex(all);const missing=onlineGps?gpsSnapshot.rows.filter(x=>!li.has(gpsKey(x))).length:0;const label=$("gpsEstado");label.hidden=!gpsHabilitado&&!programacionOficial;const respaldo=all.some(r=>!r.manual);
  const espera=gpsPendiente&&official().getTime()<=gpsPendiente;
  const ultima=gpsSnapshot?.actualizado?horaChile(new Date(gpsSnapshot.actualizado)):"";
@@ -707,7 +671,7 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
   setText(sec.prevCount,info.despachados+(info.despachados===1?" despachado":" despachados"));
   sec.jump.hidden=mobile.matches||printing;
   sec.jump.disabled=!sec.firstPending;
-  sec.rows.tabIndex=esPC?0:-1;
+  sec.rows.tabIndex=!mobile.matches&&!printing?0:-1;
   sec.empty.hidden=visible>0;
   setText(sec.empty,filter||search?"No hay servicios para este filtro.":mobile.matches&&anteriores?"Sin salidas anteriores.":mobile.matches?"Sin salidas pendientes.":"Sin registros de hoy.");
  }
@@ -716,7 +680,6 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
   ultimoFiltro=filtroActual;
   for(const sec of sections.values())sec.rows.scrollTop=0;
  }
- pedirMedida();
 }
 function normalizarBusqueda(value){
  return value.normalize("NFD").replace(/[\u0300-\u036f:\s]/g,"").toLowerCase();

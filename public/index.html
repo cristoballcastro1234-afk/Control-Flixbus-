@@ -5,9 +5,9 @@
 <meta name="theme-color" content="#163c31">
 <title>Control de buses | FlixBus</title>
 <link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="/favicon.ico?v=flix-1">
-<link rel="stylesheet" href="/css/tablero.css?v=4-chat-1">
-<script src="/js/tablero.js?v=4-chat-1" defer></script>
-<script src="/js/chat.js?v=4-chat-1" defer></script>
+<link rel="stylesheet" href="/css/tablero.css?v=4-chat-2">
+<script src="/js/tablero.js?v=4-chat-2" defer></script>
+<script src="/js/chat.js?v=4-chat-2" defer></script>
 </head>
 <body class="large">
 <header class="top">
@@ -117,9 +117,7 @@
    <span id="gpsEnlaces" hidden></span>
    <button id="mostrarDia" hidden>Quitar filtros</button>
   </div>
-  <div id="areaTablero">
-   <div id="tablero" aria-busy="true"><p class="empty">Cargando servicios…</p></div>
-  </div>
+  <div id="tablero" aria-busy="true"><p class="empty">Cargando servicios…</p></div>
   <div class="lower">
    <button id="recover" hidden><span data-icon="reset"></span>Deshacer último cambio</button>
   </div>
@@ -138,7 +136,7 @@
  <div id="chatHistorial" tabindex="0" aria-label="Conversación entre oficinas">
   <button id="chatAnteriores" class="link" hidden>Ver mensajes anteriores</button>
   <div id="chatLista" role="log" aria-label="Mensajes" aria-live="polite" aria-relevant="additions"></div>
-  <div id="chatVacio" hidden><b>Sin mensajes en las últimas 24 horas</b><p>Puedes contar lo que pasó con un bus. Incluye su horario o el número de máquina.</p></div>
+  <div id="chatVacio" hidden><b>Sin mensajes en las últimas 24 horas</b></div>
  </div>
  <button type="button" id="chatUltimo" hidden>Ver mensajes nuevos ↓</button>
  <div id="chatAviso" role="status" hidden><span></span><button type="button" id="chatActualizar">Actualizar</button></div>

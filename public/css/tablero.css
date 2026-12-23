@@ -99,12 +99,25 @@ h1 span{font-weight:760}
 .jump:hover{background:#d6edc5}
 .stack{position:relative}
 @media screen{
- .lane-title{position:sticky;top:0;z-index:2}
- .columns{position:sticky;top:0}
- .columns .stack{overflow-y:auto;max-height:max(350px,calc(100dvh - 94px));scrollbar-width:auto;scrollbar-color:#859c8c #dde5d8}
- .columns .stack:focus-visible{outline:3px solid #408464;outline-offset:-3px}
- .columns .lane[data-destino=otros] .stack{max-height:50dvh}
- .dia-completo .ride :is(input,button,select){scroll-margin-top:calc(var(--head) + 16px)}
+ /* En escritorio solo las listas se desplazan. El resto del tablero ocupa
+    el alto disponible, sin encadenar el movimiento al llegar a un extremo. */
+ body:has(#tablero.dia-completo){display:flex;flex-direction:column;height:100dvh}
+ main:has(#tablero.dia-completo),#board:has(.dia-completo){
+  display:flex;flex-direction:column;flex:1 0 auto;min-height:0
+ }
+ #tablero.dia-completo{
+  display:grid;grid-auto-rows:minmax(195px,1fr);align-items:stretch;
+  flex:1 0 195px;min-height:0
+ }
+ #tablero.dia-completo:has(.lane[data-destino=otros]:not([hidden])){flex-basis:410px}
+ .dia-completo .lane{display:flex;flex-direction:column;min-height:0}
+ .dia-completo .lane-title{flex:none}
+ .dia-completo .stack{
+  overflow-y:auto;overscroll-behavior-y:contain;min-height:0;
+  scrollbar-color:#859c8c #dde5d8;scrollbar-gutter:stable
+ }
+ .dia-completo .stack:focus-visible{outline:3px solid #408464;outline-offset:-3px}
+ main:has(.dia-completo) footer{padding-block:6px 8px}
 }
 .ride{position:relative;padding:14px var(--pad) 16px;font-size:var(--letra);background:var(--papel);container-type:inline-size;scroll-margin:5px}
 .ride+.ride{border-top:1px solid #b6c6b8}
@@ -399,7 +412,7 @@ dialog .hint{background:#e4ecdf;padding:10px 12px;border-radius:8px;font-size:15
  .previous-text{min-height:43px}
  .previous .use{min-height:40px}
  .field label{font-size:13px}
- .lane{max-width:550px;margin:auto}
+ .lane{max-width:550px;margin-inline:auto;width:100%}
  footer{gap:2px 16px;font-size:12px;padding-top:15px}
  footer span{width:100%}
  #snack{font-size:13px;gap:6px;padding:5px 9px}
@@ -692,7 +705,6 @@ dialog .option+.option{border-radius:0}
  #size{min-width:30px}
 }
 @media print{
- #areaTablero{height:auto!important}
  :root{--wrap:100%;--papel:white;--fondo:white}
  .no-print,header,.summary,.tools,.jump,footer,#mobileHistory,#snack,.options,.marks,.previous,.time .ver-viaje,.field input,.reason button,.caption,.lower,dialog,.saving-mark,.earlier{display:none!important}
  .print-value{display:block;font-weight:600}
@@ -720,7 +732,6 @@ dialog#dlgChat{width:min(96vw,600px);height:min(90dvh,770px);max-height:100dvh;o
 #chatHistorial:focus-visible{outline:2px solid #538563;outline-offset:-2px}
 #chatAnteriores{display:flex;margin:0 auto 12px}
 #chatVacio,.chat-cargando{max-width:320px;text-align:center;margin:10vh auto 0}
-#chatVacio p{margin-top:7px;font-size:15px}
 #chatLista{display:flex;flex-direction:column;gap:12px}
 .chat-msg{align-self:flex-start;max-width:92%;border:1px solid #c5d1c4;border-radius:12px 12px 12px 3px;background:#fffef8;padding:10px 13px}
 .chat-msg.propio{align-self:flex-end;background:#d9e9d2;border-radius:12px 12px 3px 12px;border-color:#b2c9ad}
