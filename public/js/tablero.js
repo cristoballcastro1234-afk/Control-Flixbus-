@@ -29,8 +29,8 @@ function gpsTexto(r,g){
  if(!g||r.cancelado||r.eliminado||r.horaReal)return "";
  const parts=[];
  for(const [etiqueta,d] of [["Llegada",g.llegada],["Salida",g.salida]]){
-  if(!d||(d.tipo==="ESTIMATED"&&d.actualizado!=null&&official().getTime()-d.actualizado>=600000))continue;
-  const min=Math.round(d.segundos/60),dif=min===0?"":min>0?" (+"+min+" min)":" ("+min+" min)";
+  if(!d)continue;
+  const min=Math.floor(d.segundos/60),dif=min===0?"":min>0?" (+"+min+" min)":" ("+min+" min)";
   parts.push(etiqueta+(d.tipo==="ACTUAL"?" informada ":" estimada ")+d.hora+dif);
  }
  if(!parts.length)parts.push(g.gps?"Programado, sin estimación":"Programado, sin datos GPS");
