@@ -58,8 +58,10 @@ function desvio(call,fecha,now){
  const t=chile(d.deviation_timestamp);
  if(!t||t.fecha!==fecha)return null;
  const updated=Date.parse(d.updated_at);
- if(d.updated_at!=null&&(!Number.isFinite(updated)||updated>now+60000||
-    (d.deviation_type==="ESTIMATED"&&now-updated>=600000)))return null;
+ // updated_at indica cuándo FlixBus calculó la hora. Si la vuelve a incluir
+ // en esta respuesta, sigue siendo su estimación aunque no la haya cambiado.
+ // El tablero verifica la antigüedad de la consulta validada de la estación.
+ if(d.updated_at!=null&&(!Number.isFinite(updated)||updated>now+60000))return null;
  return {hora:t.hora,tipo:d.deviation_type,segundos:d.deviation_seconds,actualizado:Number.isFinite(updated)?updated:null};
 }
 export function normalizarEstacion(payload,oficina,now){

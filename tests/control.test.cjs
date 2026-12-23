@@ -8,6 +8,34 @@ test("Estados, hora de Chile y diferencia de minutos",()=>{
  const checks=vm.runInContext(fragment+'\n({min:minutes("05:35"),bad:minutes("25:10"),lag:delay({horaPlan:"09:35",horaReal:"09:47"}),cancel:estado({cancelado:true}),removed:estado({eliminado:true}),out:estado({horaReal:"09:47"}),fecha:fechaChile(new Date("2026-11-22T03:10:00Z"))})',ctx);
  assert.equal(checks.min,335);assert.equal(checks.bad,null);assert.equal(checks.lag,12);assert.equal(checks.cancel,"cancelado");assert.equal(checks.removed,"eliminado");assert.equal(checks.out,"despachado");assert.equal(checks.fecha,"22-11-2026");
 });
+test("Tablero · distingue la última consulta, el cálculo de FlixBus y la salida del operador",()=>{
+ const fragment=js.slice(0,js.indexOf('$("formNota").addEventListener'));
+ const reloj=Date.parse("2026-12-23T15:45:00Z");
+ const ctx=vm.createContext({Intl,Date:class extends Date{static now(){return reloj}},Map,Set,console,matchMedia:()=>({matches:true})});
+ const ver=vm.runInContext(fragment+`
+  fecha="23-12-2026";
+  const r={destino:"cur",slotIndex:42,horaPlan:"12:35",oficial:true,horaReal:""};
+  const g={...r,gps:true,salida:{tipo:"ESTIMATED",hora:"12:52",segundos:1043,actualizado:Date.parse("2026-12-23T15:15:24Z")}};
+  gpsSnapshot={fecha,actualizado:Date.now(),rows:[g]};
+  const dato=()=>gpsVigente()?gpsIndex(gpsSnapshot.rows).get(gpsKey(r)):null;
+  const texto=gpsTexto(r,dato()),etiqueta=avisoSinSalida(r,dato().salida);
+  const otra=gpsIndex(gpsSnapshot.rows).get(gpsKey({...r,slotIndex:43}));
+  const confirmado=avisoSinSalida(r,{...g.salida,tipo:"ACTUAL"});
+  const marcada=gpsTexto({...r,horaReal:"12:55"},g);
+  const fraccion=gpsTexto({...r,horaPlan:"12:49"},{salida:{tipo:"ESTIMATED",hora:"13:15",segundos:1590}});
+  gpsSnapshot.actualizado-=600000;
+  ({texto,etiqueta,otra,confirmado,marcada,fraccion,real:r.horaReal,vencido:gpsTexto(r,dato()),local:avisoSinSalida(r,dato()?.salida)})
+ `,ctx);
+ assert.equal(ver.texto,"FlixBus · Salida estimada 12:52 (+17 min)");
+ assert.equal(ver.etiqueta,"Estimada 12:52");
+ assert.equal(ver.otra,undefined);
+ assert.equal(ver.confirmado,"Falta marcar salida");
+ assert.equal(ver.marcada,"");
+ assert.match(ver.fraccion,/13:15 .*26 min/);
+ assert.equal(ver.real,"");
+ assert.match(ver.vencido,/Sin estimación reciente/);
+ assert.equal(ver.local,"10 min sin marcar");
+});
 test("Migraciones SQLite, semilla de 86 horarios y auditoría diaria",()=>{
  const db=new DatabaseSync(":memory:");
  try{
@@ -99,8 +127,8 @@ test("Todos en móvil ordena las salidas de distintos destinos por hora",()=>{
  const sorted=ordenarServicios(r);
  const all=filasDelGrupo(sorted,"todos").map(x=>x.horaPlan).join(",");
  const cur=filasDelGrupo(sorted,"cur").map(x=>x.horaPlan).join(",");
- const mobileAll=cronologicoMovil();selected="cur";const mobileSelected=cronologicoMovil();
- selected="";printing=true;const printAll=cronologicoMovil();printing=false;mobile.matches=false;const pc=cronologicoMovil();
+ const mobileAll=listaMovil();prefiereColumnas=true;const mobileSelected=listaMovil();
+ prefiereColumnas=false;printing=true;const printAll=listaMovil();printing=false;mobile.matches=false;const pc=listaMovil();
  ({all,cur,mobileAll,mobileSelected,printAll,pc})
  `,ctx);
  assert.equal(checks.all,"9:35,14:00,14:10,15:49");assert.equal(checks.cur,"14:10");
@@ -143,7 +171,7 @@ test("Guía PC: resumen y registros pendientes sin ocultar despachos",()=>{
  const result=vm.runInContext(fragment+`
  const r={destino:"stgo",slotIndex:1,busNum:"123",horaLlegada:"08:00",horaReal:"08:05"};
  const rows=[r,{...r,horaReal:""},{...r,cancelado:true,horaReal:""},{...r,eliminado:true},{...r,busNum:""}];
- ({summary:resumenDestino(rows),pending:rows.map(pendienteRegistro),allVisible:rows.slice(0,3).every(historialVisible),pc:columnasPC()})
+ ({summary:resumenDestino(rows),pending:rows.map(pendienteRegistro),allVisible:rows.slice(0,3).every(historialVisible),pc:!listaMovil()&&!columnasTelefono()&&destinosPanel().length===3})
  `,ctx);
  assert.equal(JSON.stringify(result.summary),JSON.stringify({total:4,sinSalida:1,despachados:2,cancelados:1}));
  assert.equal(JSON.stringify(result.pending),JSON.stringify([false,true,false,false,false]));

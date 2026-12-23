@@ -214,9 +214,12 @@ function gpsTexto(r,g){
  if(!r.oficial||r.cancelado||r.eliminado||r.horaReal)return "";
  if(!g)return "FlixBus · Programado · Sin estimación reciente";
  const parts=[];
- for(const [etiqueta,d] of [["Llegada",g.llegada],["Salida",g.salida]]){
-  if(!d||(d.tipo==="ESTIMATED"&&d.actualizado!=null&&official().getTime()-d.actualizado>=600000))continue;
-  const min=Math.round(d.segundos/60),dif=min===0?"":min>0?" (+"+min+" min)":" ("+min+" min)";
+ // gpsVigente ya verificó la consulta. La estimación puede haber sido
+ // calculada antes y seguir publicada en esa misma respuesta de FlixBus.
+ for(const [etiqueta,d] of [["Salida",g.salida],["Llegada",g.llegada]]){
+  if(!d)continue;
+  // Mostrar el minuto de la hora publicada, sin redondear los segundos al siguiente.
+  const min=Math.floor(d.segundos/60),dif=min===0?"":min>0?" (+"+min+" min)":" ("+min+" min)";
   parts.push(etiqueta+(d.tipo==="ACTUAL"?" informada ":" estimada ")+d.hora+dif);
  }
  if(!parts.length)parts.push(g.gps?"Programado, sin estimación":"Programado, sin datos GPS");
@@ -550,7 +553,14 @@ function createSection(d){
  sec.jump=jump;sec.earlier=earlier;
  head.append(info,jump);s.append(head,rows,empty);return sec;
 }
-function updateRow(n,r,first,isNext){
+// Una estimación o una salida informada por FlixBus nunca es una marcación del operador.
+function avisoSinSalida(r,salida){
+ if(salida?.tipo==="ACTUAL")return "Falta marcar salida";
+ const ahora=minutes(horaChile());
+ if(salida?.tipo==="ESTIMATED")return minutes(salida.hora)>=ahora?"Estimada "+salida.hora:"Sin marcar";
+ return (ahora-minutes(r.horaPlan))+" min sin marcar";
+}
+function updateRow(n,r,first,isNext,g){
  const k=key(r),ref=r.horaPlan+" a "+DEST[r.destino];
  const queued=jobs.some(j=>key(j)===k);
  const st=estado(r),out=!!r.horaReal,blocked=r.cancelado||r.eliminado;
@@ -563,9 +573,9 @@ function updateRow(n,r,first,isNext){
   if(falta.length)detail=(falta.length>1?"Faltan ":"Falta ")+falta.join(" y ");
  }else if(r.horaLlegada){
   tone="arrived";label="En terminal";symbol="bus";
-  if(st==="atrasado")detail=minutes(horaChile())-minutes(r.horaPlan)+" min de atraso";
+  if(st==="atrasado")detail=avisoSinSalida(r,g?.salida);
  }else if(st==="atrasado"){
-  tone="late";label=minutes(horaChile())-minutes(r.horaPlan)+" min de atraso";symbol="late";
+  tone="late";label=avisoSinSalida(r,g?.salida);symbol="late";
  }else if(isNext){tone="next";label="Próxima salida"}
  const delta=out?delay(r):null;
  n.result.hidden=blocked||delta===null;
@@ -688,8 +698,8 @@ function render(){conexion();if(!loaded){$("gpsEstado").hidden=true;$("otrasFila
    visible++;
    const first=!sec.firstPending&&pendienteRegistro(r);
    if(first)sec.firstPending=n.row;
-   updateRow(n,r,first,next===r);
    const g=r.oficial&&li.get(gpsKey(r))&&gi.get(gpsKey(r));
+   updateRow(n,r,first,next===r,g);
    const gt=gpsTexto(r,g);
    setText(n.gps,gt);n.gps.hidden=!gt;
   }

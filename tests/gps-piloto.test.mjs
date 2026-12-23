@@ -15,6 +15,32 @@ test("Las cinco estaciones reconocen únicamente destinos de su propia oficina",
   assert.equal(a.rows[0].salida.hora,"08:41");assert.equal(a.rows[0].gps,false);
  }
 });
+test("San Fernando → Curicó · la consulta de las 12:45 conserva la estimación de las 12:52",()=>{
+ // Horas publicadas por FlixBus el 23-12-2026, sin identificadores de vehículos.
+ const consulta=Date.parse("2026-12-23T15:45:00Z");
+ const viaje=mk("prueba-estimacion","sanfernando","Curicó","CUR","2026-12-23T15:35:00Z");
+ const salida=viaje.calls[0].departure;
+ salida.deviation={deviation_type:"ESTIMATED",deviation_timestamp:"2026-12-23T15:52:23Z",
+  deviation_seconds:1043,updated_at:"2026-12-23T15:15:24Z"};
+ const leer=()=>normalizarEstacion({rides:[viaje]},"sanfernando",consulta).rows[0];
+ const r=leer();
+ assert.equal(r.horaPlan,"12:35");
+ assert.deepEqual(r.salida,{tipo:"ESTIMATED",hora:"12:52",segundos:1043,actualizado:Date.parse(salida.deviation.updated_at)});
+ const programa=generarPrograma([r],[],[],null,consulta);
+ assert.equal(programa.visibles[0].salida.hora,"12:52");
+ for(const fecha of ["inválida","2026-12-23T15:50:00Z"]){
+  salida.deviation.updated_at=fecha;
+  assert.equal(leer().salida,null);
+ }
+ salida.deviation.updated_at="2026-12-23T15:15:24Z";
+ salida.deviation.deviation_timestamp="2026-12-24T15:52:23Z";
+ assert.equal(leer().salida,null);
+ delete salida.deviation;
+ const siguiente=generarPrograma([leer()],[],[],programa,consulta+300000);
+ assert.equal(siguiente.visibles[0].salida,null);
+ assert.equal(siguiente.visibles[0].slotIndex,programa.visibles[0].slotIndex);
+});
+
 test("No adivina destinos ni terminales y no toma horarios de otro día",()=>{
  const raw={rides:[mk("bad","santiago","Talca","TAL"),mk("b2","rancagua","Santiago","UNKNOWN"),mk("b3","santiago","Curicó","CUR","2026-11-21T11:30:00Z")]};
  assert.equal(normalizarEstacion(raw,"santiago",now).rows.length,0);

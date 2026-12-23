@@ -28,6 +28,8 @@ La configuración raíz corresponde a Pages. Para comprobar los dos Workers sin 
 
 El Worker con `wrangler.gps-piloto.toml` consulta la jornada de Chile por UUID de estación. Los servicios con hora de salida programada se incluyen aunque no haya coordenadas ni estimaciones en vivo. Se mantiene el último horario válido del día en caso de fallos. Al cambiar la fecha se requiere una nueva programación y la carga inicial puede necesitar dos lecturas coincidentes. No se reutilizan viajes de ayer como si fueran de hoy.
 
+La hora de cálculo de una estimación (`updated_at`) puede ser anterior a la consulta. El tablero conserva la estimación mientras FlixBus la incluya en la última respuesta válida y esa consulta tenga menos de diez minutos. Al faltar una estimación en la siguiente respuesta válida, se deja de mostrar. Las horas informadas por el GPS se distinguen de las marcaciones del personal. El tiempo transcurrido sin marcar se indica por separado.
+
 | Hora de Chile | Intervalo por terminal |
 |---|---|
 | 00:00 a 00:09 | 5 minutos para confirmar el nuevo día |
