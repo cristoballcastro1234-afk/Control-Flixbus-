@@ -52,6 +52,12 @@ function recorrido(later,oficina,destino,terminal,fecha){
  const horaFinal=llegada?.fecha===fecha?llegada.hora:null;
  return {via,hasta,horaFinal};
 }
+// Solo aceptar indicadores explícitos de cancelación; una ausencia de GPS no equivale a cancelación.
+function cancelacionOficial(ride,call){
+ const estados=[ride?.status,ride?.state,ride?.ride_status,call?.status,call?.state];
+ return ride?.cancelled===true||ride?.canceled===true||call?.cancelled===true||
+  estados.some(s=>typeof s==="string"&&["CANCELLED","CANCELED"].includes(s.toUpperCase()));
+}
 function desvio(call,fecha,now){
  const d=call?.deviation;
  if(!d||!["ACTUAL","ESTIMATED"].includes(d.deviation_type)||!Number.isFinite(d.deviation_seconds))return null;
@@ -112,7 +118,8 @@ export function normalizarEstacion(payload,oficina,now){
    later.slice(0,-1).some(x=>!x.stop.id&&x.stop.code==="RNC");
   const tipo=destino==="stgo"?(indirecto?"indirecto":"directo"):"";
   rows.push({rideId:ride.id,destino,horaPlan:at.hora,tipo,terminal,...ruta,
-   llegada:desvio(origin.arrival,fecha,now),salida:desvio(origin.departure,fecha,now),gps:!!ride.location?.coordinates});
+   llegada:desvio(origin.arrival,fecha,now),salida:desvio(origin.departure,fecha,now),gps:!!ride.location?.coordinates,
+   canceladoOficial:cancelacionOficial(ride,origin)});
  }
  if(new Set(rows.map(x=>x.rideId)).size!==rows.length)throw Error("IDs repetidos del proveedor");
  return {fecha,actualizado:now,rows,fueraDeRed,otroDia,descartes:[...descartes],omitidas:payload.rides.length-rows.length-fueraDeRed-otroDia};
@@ -184,7 +191,7 @@ function asignarHorarios(nuevos,base,turnos,prev){
   const slot={rideId,destino,horaPlan,tipo,terminal,slotIndex};
   reservas.set(rideId,slot);
   usados.add(clave(slot));
-  visibles.push({...slot,via:r.via??[],hasta:r.hasta??null,horaFinal:r.horaFinal??null,llegada:r.llegada||null,salida:r.salida||null,gps:r.gps===true});
+  visibles.push({...slot,via:r.via??[],hasta:r.hasta??null,horaFinal:r.horaFinal??null,llegada:r.llegada||null,salida:r.salida||null,gps:r.gps===true,canceladoOficial:r.canceladoOficial===true});
  }
  if(reservas.size>600)throw Error("Demasiados cambios");
  return {visibles,reservas:[...reservas.values()]};
@@ -202,7 +209,7 @@ export function generarPrograma(nuevos,base,turnos,prev,now,minutos=5){
   if(!present.has(old.rideId)&&!prevAusencias.has(old.rideId)){
    if(reasignadas.has(plan(old)))
     throw Error("Horario reasignado ambiguamente");
-   assigned.visibles.push({...old,llegada:null,salida:null,gps:false});ausencias.push(old.rideId);
+   assigned.visibles.push({...old,llegada:null,salida:null,gps:false,canceladoOficial:false});ausencias.push(old.rideId);
   }
  }
  assigned.visibles.sort((a,b)=>a.horaPlan.localeCompare(b.horaPlan)||a.destino.localeCompare(b.destino)||a.slotIndex-b.slotIndex);
