@@ -37,7 +37,7 @@ export function leerPrograma(raw, oficina, fecha) {
    const slot=ids.get(r.rideId);
    if (!slot || visibles.has(r.rideId) ||
        ["destino","slotIndex","horaPlan","tipo","terminal"].some(k=>r[k]!==slot[k]) ||
-       !desvio(r.llegada) || !desvio(r.salida) || typeof r.gps!=="boolean") return null;
+       !desvio(r.llegada) || !desvio(r.salida) || typeof r.gps!=="boolean" ||\n       (r.canceladoOficial!==undefined && typeof r.canceladoOficial!=="boolean")) return null;
    visibles.add(r.rideId);
   }
   if (new Set(p.ausencias).size!==p.ausencias.length ||
