@@ -36,6 +36,7 @@ export function leerPrograma(raw, oficina, fecha) {
   for (const r of p.visibles) {
    const slot=ids.get(r.rideId);
    if (!slot || visibles.has(r.rideId) ||
+       (r.canceladoGPS!==undefined && typeof r.canceladoGPS!=="boolean") ||
        ["destino","slotIndex","horaPlan","tipo","terminal"].some(k=>r[k]!==slot[k]) ||
        !desvio(r.llegada) || !desvio(r.salida) || typeof r.gps!=="boolean") return null;
    visibles.add(r.rideId);

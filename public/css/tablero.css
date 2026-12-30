@@ -181,6 +181,10 @@ h1 span{font-weight:760}
 .sent .field input:placeholder-shown{margin:0 3px;width:calc(100% - 6px)}
 .canceled .time b{text-decoration:line-through}
 .canceled .status,.reason{color:#644d38}
+.ride.gps-cancelada{background:#fcf1ed;box-shadow:inset 4px 0 #aa3429}
+.gps-cancelada .status,.gps-cancelada .time b,.gps-cancelada .estado-detalle,#verCanceladosGPS{color:#92271f;font-weight:750}
+.gps-cancelada .status{max-width:100%;overflow-wrap:anywhere}
+#verCanceladosGPS{min-height:34px}
 .reason{margin:0}
 .memo,.problem{justify-content:start;overflow-wrap:anywhere}
 .single{width:min(100%,875px);margin-inline:auto}

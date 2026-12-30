@@ -113,7 +113,13 @@ export const onRequestGet:PagesFunction<Env,string,Contexto> = async ({env,data,
   const real=porId.get(k); porId.delete(k);
   const previos=pasos[k];
   const curico=previos?.find(p=>p.real&&p.oficina===OFICINAS.curico.nombre);
-  return {...vista(data.office,real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r),...(oficial?{horaPlan:r.horaPlan,oficial:true,via:paradas(oficial.visibles[i])}:{}),...(previos?{pasos:previos}:{}),...(curico?{pasoCurico:curico}:{}),...(total>1?{simultanea:ordenGrupo+"/"+total}:{})};
+  // Aplicar el estado oficial solo en la vista. La tabla de marcaciones conserva
+  // los datos y la cancelación manual aunque FlixBus reactive la misma carrera.
+  const servicio=oficial?.visibles[i];
+  const turno=vista(data.office,real||{...r,busNum:"",horaLlegada:"",horaReal:"",cancelado:false,eliminado:false,motivo:"",observacion:"",updatedAt:"",updatedBy:""},r);
+  return {...turno,...(servicio?{horaPlan:r.horaPlan,oficial:true,via:paradas(servicio)}:{}),
+   ...(servicio?.canceladoGPS?{cancelado:true,canceladoGPS:true}:{}),
+   ...(previos?{pasos:previos}:{}),...(curico?{pasoCurico:curico}:{}),...(total>1?{simultanea:ordenGrupo+"/"+total}:{})};
  });
  // Una coincidencia de hora no identifica una carrera. Un extra puede
  // tener un terminal diferente incluso si coincide con un servicio oficial.

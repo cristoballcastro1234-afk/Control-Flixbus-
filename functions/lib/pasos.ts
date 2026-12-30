@@ -4,7 +4,7 @@ import {OFICINAS,baseOficina,notificar,oficinaValida,type Entorno,type Oficina} 
 import {operacion,type Operacion} from "./operacion";
 
 type Viaje={rideId:string;destino:string;tipo:string;terminal:string;horaPlan:string;slotIndex:number;
- via?:Oficina[];hasta?:Oficina|null;horaFinal?:string|null;gps?:boolean};
+ via?:Oficina[];hasta?:Oficina|null;horaFinal?:string|null;gps?:boolean;canceladoGPS?:boolean};
 export type DiaOficial={visibles:Viaje[];ausencias:string[];actualizado:number};
 type Registro={destino:string;slotIndex:number;horaReal:string;busNum:string;horaLlegada:string};
 type Paso={oficina:string;programada:string;real:string|null;minutos:number|null;
@@ -27,7 +27,7 @@ function esFinal(r:Viaje,o:Oficina){
 // La ruta de origen debe pasar por la oficina receptora. En documentos del
 // formato anterior se exige igualmente el mismo viaje, terminal y sentido.
 function mismoTramo(antes:Viaje,local:Viaje,o:Oficina){
- return antes.rideId===local.rideId&&antes.destino===local.destino&&antes.terminal===local.terminal&&
+ return !antes.canceladoGPS&&!local.canceladoGPS&&antes.rideId===local.rideId&&antes.destino===local.destino&&antes.terminal===local.terminal&&
   antes.horaPlan<local.horaPlan&&(antes.via===undefined||Array.isArray(antes.via)&&antes.via.includes(o));
 }
 export function hayEnlace(desde:DiaOficial,hacia:DiaOficial,o:Oficina){
@@ -86,7 +86,7 @@ async function despachos({o,db,revision}:Fuente,fecha:string):Promise<Reporte[]>
  const ausentes=new Set(dia.ausencias),salidas:Reporte[]=[];
  for(const r of dia.visibles){
   const t=registros.get(clave(r));
-  if(!t||ausentes.has(r.rideId))continue;
+  if(!t||r.canceladoGPS||ausentes.has(r.rideId))continue;
   const real=horaValida(t.horaReal)?t.horaReal:null;
   const horaLlegada=horaValida(t.horaLlegada)?t.horaLlegada:null;
   const busNum=typeof t.busNum==="string"?t.busNum.trim().slice(0,30):"";

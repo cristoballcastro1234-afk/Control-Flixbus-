@@ -199,3 +199,30 @@ mobile.matches=false;const pc=historialVisible({...r,cancelado:true});
 `,ctx);
  assert.equal(JSON.stringify(result),JSON.stringify({pendiente:true,esperando:true,cancelado:false,anterior:true,reactivado:false,vuelve:true,pc:true,interval:true}));
 });
+
+test("Una lectura anterior al guardado de una llegada no repite el envío ni desconecta el tablero",async()=>{
+ const fragment=js.slice(0,js.indexOf('$("formNota").addEventListener'));
+ const ctx=vm.createContext({Intl,Date,Map,Set,console,document:{hidden:false},matchMedia:()=>({matches:false})});
+ const result=await vm.runInContext(fragment+`
+ ;(async()=>{
+  fecha=fechaChile(official());loaded=online=true;revision=10;
+  usuarioActual="operador";oficinaActual="sanfernando";
+  const fila={destino:"cur",slotIndex:42,oficial:true,horaPlan:"12:35",horaLlegada:""};
+  serverRows.set(key(fila),fila);
+  jobs.push({accion:"editar",fecha,destino:fila.destino,slotIndex:fila.slotIndex,cambios:{horaLlegada:"12:45"}});
+  let responder,envios=0,relecturas=0;
+  render=conexion=()=>{};
+  requestRefresh=()=>{relecturas++};
+  api=async (url,body)=>{
+   if(body){envios++;return {ok:true}}
+   return new Promise(resolve=>{responder=resolve});
+  };
+  const lectura=refresh();
+  await pump();
+  responder({fecha,now:Date.now(),revision:10,sinCambios:true,usuario:usuarioActual,oficina:oficinaActual});
+  await lectura;
+  return {online,failed,llegada:serverRows.get(key(fila)).horaLlegada,pendientes:jobs.length,envios,relecturas};
+ })()
+ `,ctx);
+ assert.deepEqual({...result},{online:true,failed:"",llegada:"12:45",pendientes:0,envios:1,relecturas:1});
+});

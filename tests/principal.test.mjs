@@ -529,6 +529,22 @@ if(process.env.PILOT_BROWSER==="1")test("Chromium en escritorio y móvil, caída
   await pc.waitForFunction(sel=>document.querySelector(sel+" [name=busNum]")?.value==="368",destino);
   assert.equal(await pc.inputValue(destino+" [name=horaReal]"),"");
   assert.equal(await pc.inputValue(otro+" [name=busNum]"),"");
+  // Una cancelación confirmada se distingue incluso de otro bus simultáneo.
+  const db=dbs.rancagua;
+  const cambio=JSON.parse(await db.prepare("SELECT datos FROM programacion_oficial").first("datos"));
+  cambio.visibles[0].canceladoGPS=true;
+  await db.prepare("INSERT OR REPLACE INTO programacion_oficial VALUES(1,?,?)").bind(hoy,JSON.stringify(cambio)).run();
+  await api("turnos?oficina=rancagua",admin,{accion:"editar",destino:"cur",slotIndex,fecha:hoy,cambios:{horaReal:"19:31"}});
+  await pc.locator(destino+".gps-cancelada").waitFor({state:"visible"});
+  assert.equal(await pc.innerText(destino+" .tag"),"Cancelado por FlixBus");
+  assert.match(await pc.innerText(destino+" .estado-detalle"),/Revisar salida registrada a las 19:31/);
+  assert.ok(await pc.locator(destino+" .restore").isHidden());
+  assert.ok(await pc.locator(otro+" .marks").isVisible());
+  assert.equal(await pc.innerText("#mCancel"),"1");
+  await movil.goto(base+"/?oficina=rancagua");
+  await movil.click("#verCanceladosGPS");
+  assert.equal(await movil.innerText(destino+" .tag"),"Cancelado por FlixBus");
+  assert.ok(await movil.locator(otro).isHidden());
   assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 });
@@ -559,4 +575,49 @@ test("San Fernando conserva el registro de v2 con sus índices aunque cambie la 
  assert.equal(otra.rows[0].horaPlan,"09:42");
  assert.equal(await dbs.curico.prepare("SELECT count(*) AS n FROM turnos").first("n"),0);
  assert.ok(await dbs.curico.prepare("SELECT count(*) AS n FROM v3_turnos").first("n"));
+});
+
+test("Cancelación de FlixBus en cada oficina, simultáneos y reactivación sin tocar marcaciones",async()=>{
+ for(const o of Object.keys(nombres)){
+  const db=dbs[o],path="turnos?oficina="+o;
+  const {fecha}=await api(path,admin);
+  const destino=o==="santiago"?"cur":"stgo";
+  const slotIndex=756000000000;
+  const reserva={destino,horaPlan:"07:00",slotIndex,rideId:"test-cancelado-"+o,
+   tipo:destino==="cur"?"":"directo",terminal:destino==="cur"?"":"sur"};
+  const reservas=[reserva,{...reserva,rideId:"test-simultaneo-"+o,slotIndex:slotIndex+1}];
+  const publicar=async canceladoGPS=>{
+   // San Fernando solo admite lecturas más nuevas que la última que validó.
+   const anterior=await db.prepare("SELECT validado FROM piloto WHERE id=1").first("validado");
+   if(anterior>=Date.now())await delay(anterior-Date.now()+2);
+   const ts=Date.now();
+   const doc={fecha,estacion:ESTACIONES[o].id,actualizado:ts,reservas,ausencias:[],
+    visibles:reservas.map((r,i)=>({...r,gps:false,salida:null,llegada:null,...(canceladoGPS&&i===0?{canceladoGPS:true}:{})}))};
+   await db.batch([db.prepare("UPDATE piloto SET validado=?").bind(ts),
+    db.prepare("INSERT OR REPLACE INTO programacion_oficial VALUES(1,?,?)").bind(fecha,JSON.stringify(doc))]);
+   return (await api(path,admin)).rows.filter(r=>r.oficial);
+  };
+  const [primera]=await publicar(false);
+  assert.equal(primera.horaPlan,"07:00",o);
+  const edit={accion:"editar",fecha,destino,slotIndex:primera.slotIndex};
+  const registro={horaReal:"07:02",horaLlegada:"06:52",busNum:"80",observacion:"registrada"};
+  await api(path,admin,{...edit,cambios:registro});
+  const actividad=async()=>(await api(path+"&accion=actividad",admin)).actividad;
+  const antes=await actividad();
+  const [cancelada,otra]=await publicar(true);
+  assert.ok(cancelada.cancelado&&cancelada.canceladoGPS,o);
+  assert.equal(otra.cancelado,false);
+  assert.equal(otra.busNum,"");
+  for(const [k,v] of Object.entries(registro))assert.equal(cancelada[k],v,o);
+  assert.deepEqual(await actividad(),antes);
+  const [vuelta]=await publicar(false);
+  assert.equal(vuelta.cancelado,false);
+  assert.equal(vuelta.horaReal,registro.horaReal);
+  await api(path,admin,{...edit,cambios:{cancelado:true,motivo:"Manual"}});
+  await publicar(true);
+  const [manual]=await publicar(false);
+  assert.equal(manual.cancelado,true);
+  assert.equal(manual.motivo,"Manual");
+  assert.ok(!manual.canceladoGPS);
+ }
 });

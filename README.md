@@ -30,6 +30,10 @@ El Worker con `wrangler.gps-piloto.toml` consulta la jornada de Chile por UUID d
 
 La hora de cálculo de una estimación (`updated_at`) puede ser anterior a la consulta. El tablero conserva la estimación mientras FlixBus la incluya en la última respuesta válida y esa consulta tenga menos de diez minutos. Al faltar una estimación en la siguiente respuesta válida, se deja de mostrar. Las horas informadas por el GPS se distinguen de las marcaciones del personal. El tiempo transcurrido sin marcar se indica por separado.
 
+**Cancelado por FlixBus** aparece cuando la salida de esa estación indica `CANCELLED` en `status.deviation.deviation_class` o en la desviación de la salida de la parada local. Se identifica el viaje por su ID oficial. La ficha queda tachada y se excluye de pendientes, despachos y avisos de paso. En la lista del celular se encuentra en **Ver cancelados**. Las marcaciones siguen guardadas y una salida real previa genera una advertencia. Si una lectura válida vuelve a incluir ese viaje activo se retira el estado de FlixBus y se respeta cualquier cancelación manual. La falta de señal o la desaparición de un viaje nunca se interpretan como una nueva cancelación.
+
+**Jornadas especiales.** Cuando la primera programación del día tiene menos salidas, faltan destinos del respaldo o cambian mucho las primeras o últimas horas, se espera una segunda consulta completa y coincidente en el siguiente ciclo. Se compara la estación, la fecha chilena y la lista de viajes con sus destinos, horarios, paradas y cancelaciones. El respaldo y los registros del personal se conservan. Con una programación del día ya publicada se mantienen los controles de cobertura frente a pérdidas repentinas de servicios. Las respuestas vacías, parciales o de otra estación se descartan.
+
 | Hora de Chile | Intervalo por terminal |
 |---|---|
 | 00:00 a 00:09 | 5 minutos para confirmar el nuevo día |

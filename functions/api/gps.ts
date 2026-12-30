@@ -4,13 +4,13 @@ import type {Sesion} from "./auth";
 import type {Oficina} from "../lib/oficinas";
 
 type Desvio={tipo:string;hora:string;segundos:number;actualizado:number|null};
-type Servicio={destino:string;slotIndex:number;horaPlan:string;llegada:Desvio|null;salida:Desvio|null;gps:boolean};
+type Servicio={destino:string;slotIndex:number;horaPlan:string;llegada:Desvio|null;salida:Desvio|null;gps:boolean;canceladoGPS?:boolean};
 function publicar(d:Desvio|null){
  return d?{tipo:d.tipo,hora:d.hora,segundos:d.segundos,actualizado:d.actualizado}:null;
 }
 export function telemetria(visibles:Servicio[]){
  return visibles.map(r=>({destino:r.destino,slotIndex:r.slotIndex,horaPlan:r.horaPlan,
-  llegada:publicar(r.llegada),salida:publicar(r.salida),gps:r.gps}));
+  llegada:publicar(r.llegada),salida:publicar(r.salida),gps:r.gps,...(r.canceladoGPS?{canceladoGPS:true}:{})}));
 }
 
 type Datos={sesion:Sesion|null;officeDb:import("../lib/operacion").Operacion;office:Oficina};

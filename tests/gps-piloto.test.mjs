@@ -278,3 +278,48 @@ test("Programado conserva una sola salida sin GPS y mantiene las paradas interme
  viaje.calls[1].stop={city:{name:"Santiago"},code:"SNTG"};
  assert.equal(normalizarEstacion({rides:[viaje]},"santacruz",now).rows[0].hasta,null);
 });
+
+test("Curicó · una cancelación explícita no afecta otra salida a la misma hora ni confunde los programados",()=>{
+ // Casos simulados, con el campo que usa el listado de salidas de FlixBus.
+ const cancelada=mk("cancelada","curico","Santiago","STSU");
+ const activa=mk("activa","curico","Santiago","SNTG");
+ const otra=mk("otra","curico","Santiago","STSU");
+ const desviacion={deviation_class:"CANCELLED"};
+ cancelada.status={deviation:desviacion};
+ delete activa.calls[0].departure.deviation;
+ activa.calls[1].arrival={deviation:desviacion};
+ otra.calls[0].arrival={deviation:desviacion};
+ const leer=()=>normalizarEstacion({rides:[cancelada,activa,otra]},"curico",now);
+ const {rows,fecha}=leer();
+ const p=generarPrograma(rows,[],[],null,now);
+ const doc={...p,fecha,estacion:ESTACIONES.curico.id};
+ const visibles=leerPrograma(JSON.stringify(doc),"curico",fecha).visibles;
+ assert.deepEqual(visibles.filter(r=>r.canceladoGPS).map(r=>r.rideId),["cancelada"]);
+ assert.equal(visibles.find(r=>r.canceladoGPS).salida,null);
+ assert.equal(new Set(visibles.map(r=>r.slotIndex)).size,3);
+ assert.equal(visibles.find(r=>r.rideId==="activa").gps,false);
+ delete cancelada.status;
+ cancelada.calls[0].departure.deviation=desviacion;
+ assert.equal(leer().rows[0].canceladoGPS,true);
+ cancelada.calls[0].departure.deviation={deviation_class:"LATE"};
+ const vuelta=generarPrograma(leer().rows,[],[],p,now+300000);
+ assert.ok(vuelta.visibles.every(r=>!r.canceladoGPS));
+ assert.equal(vuelta.visibles.find(r=>r.rideId==="cancelada").slotIndex,visibles.find(r=>r.canceladoGPS).slotIndex);
+ doc.visibles[0].canceladoGPS="false";
+ assert.equal(leerPrograma(JSON.stringify(doc),"curico",fecha),null);
+});
+
+test("Cada estación toma únicamente la cancelación de su salida y conserva la baja explícita si deja de aparecer",()=>{
+ for(const [o,ciudad,codigo] of [["santiago","Curicó","CUR"],["rancagua","Curicó","CUR"],
+  ["sanfernando","Santiago","STSU"],["santacruz","Santiago","STSU"],["curico","Santiago","STSU"]]){
+  const a=mk("a",o,ciudad,codigo),b=mk("b",o,ciudad,codigo,"2026-11-20T12:30:00Z");
+  a.calls[0].departure.deviation={deviation_class:"CANCELLED"};
+  const {rows}=normalizarEstacion({rides:[a,b]},o,now);
+  const previo=generarPrograma(rows,[],[],null,now);
+  const primera=generarPrograma(rows.slice(1),[],[],previo,now+300000);
+  const segunda=generarPrograma(rows.slice(1),[],[],primera,now+600000);
+  assert.equal(segunda.visibles.find(r=>r.rideId==="a").canceladoGPS,true);
+  assert.ok(!segunda.visibles.find(r=>r.rideId==="b").canceladoGPS);
+  assert.throws(()=>generarPrograma([],[],[],segunda,now+900000));
+ }
+});
