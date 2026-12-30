@@ -651,3 +651,49 @@ test("Diagnóstico previo a primera carga sin sobrescribir confirmaciones ni exp
  assert.equal(await leer(),pendiente);
  assert.equal(await db.prepare("SELECT count(*) n FROM programacion_oficial").first("n"),0);
 });
+
+test("Jornada especial del 25 de diciembre: dos lecturas completas sustituyen el respaldo y no alteran turnos",async t=>{
+ // Simulación aislada del calendario, sin llamadas al proveedor ni horarios reales.
+ const db=dbs.sanfernando;
+ await db.batch([db.prepare("DELETE FROM horarios"),db.prepare("DELETE FROM programacion_oficial"),
+  db.prepare("UPDATE piloto SET validado=0,lote=NULL,pausado_hasta=0"),
+  db.prepare("INSERT INTO horarios VALUES('cur',42,'semana','05:30','',''),('cur',43,'semana','07:30','',''),('scrz',44,'semana','08:30','','')")]);
+ const env={PILOT_DB:db,PILOT_GPS_ENABLED:"true",GPS_API_KEY:"test-only",
+  PILOT_GPS_OFICINAS:"sanfernando",PILOT_AUTO_HORARIOS:"true",PILOT_AUTO_OFICINAS:"sanfernando"};
+ let reloj=Date.parse("2026-12-25T03:00:00Z"),peticiones=0;
+ const bus=mk("feriado","sanfernando","Curicó","CUR","2026-12-25T12:00:00Z");
+ delete bus.calls[0].departure.deviation;
+ let respuesta={rides:[bus]};
+ t.mock.method(Date,"now",()=>reloj);
+ t.mock.method(globalThis,"fetch",async()=>{peticiones++;return Response.json(respuesta)});
+ const tick=()=>gps.scheduled({cron:"* * * * *",scheduledTime:reloj},env);
+ const leer=async()=>JSON.parse(await db.prepare("SELECT datos FROM programacion_oficial").first("datos")||"null");
+ await tick();
+ assert.equal(await leer(),null);
+ reloj+=300000;await tick();
+ const inicial=await leer();
+ assert.equal(inicial?.fecha,"25-12-2026");
+ assert.equal(inicial.visibles[0].horaPlan,"09:00");
+ const slot=inicial.visibles[0].slotIndex;
+ assert.notEqual(slot,42);
+ assert.equal(peticiones,2);
+ await db.prepare("INSERT INTO turnos(fecha,destino,slot_index,hora_plan,bus_num,updated_at) VALUES(?,'cur',?,'09:00','22','prueba')").bind(inicial.fecha,slot).run();
+ const avanzar=async()=>{reloj+=600000;await tick()};
+ reloj=Date.parse("2026-12-25T03:10:00Z");
+ bus.status={deviation:{deviation_class:"CANCELLED"}};
+ respuesta={rides:[bus],partial:true};
+ await avanzar();
+ assert.deepEqual(await leer(),inicial);
+ respuesta={rides:[bus]};
+ await avanzar();
+ assert.equal((await leer()).visibles[0].canceladoGPS,true);
+ delete bus.status;
+ bus.calls[0].departure.scheduled="2026-12-25T12:20:00Z";
+ await avanzar();
+ const reactivada=(await leer()).visibles[0];
+ assert.equal(reactivada.slotIndex,slot);
+ assert.equal(reactivada.horaPlan,"09:20");
+ assert.ok(!reactivada.canceladoGPS);
+ assert.equal(await db.prepare("SELECT bus_num FROM turnos WHERE fecha=? AND destino='cur' AND slot_index=?").bind(inicial.fecha,slot).first("bus_num"),"22");
+ assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM horarios").first("n"),3);
+});
